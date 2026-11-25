@@ -57,12 +57,16 @@ class SetCmdDataViewController(QObject):
         self.view.combo_patterns.blockSignals(False)
 
         if not names:
+            self.temp_in_memory_config = {}
             self.view.show_initial_empty_state()
         else:
             if self.view.radio_saved.isChecked():
                 self.view.set_saved_mode_view()
-                if names:
-                    self._handle_combo_changed(self.view.combo_patterns.currentText())
+                current_name = self.view.combo_patterns.currentText()
+                if current_name:
+                    self.temp_in_memory_config = self.cmd_view_manager.load_pattern_config(
+                        self.active_protocol, current_name
+                    )
             else:
                 self.view.set_new_mode_view()
 
@@ -107,6 +111,14 @@ class SetCmdDataViewController(QObject):
                 self.refresh_patterns_list()
 
     def _handle_config_clicked(self):
+        # Если выбран режим "Сохраненный", гарантированно подтягиваем актуальный конфиг с диска перед открытием окна
+        if self.view.radio_saved.isChecked():
+            current_name = self.view.combo_patterns.currentText().strip()
+            if current_name:
+                self.temp_in_memory_config = self.cmd_view_manager.load_pattern_config(
+                    self.active_protocol, current_name
+                )
+
         is_accepted = self._execute_mapping_dialog()
         if is_accepted:
             names = self.cmd_view_manager.load_pattern_names(self.active_protocol)
@@ -116,8 +128,12 @@ class SetCmdDataViewController(QObject):
                 self.view.input_pattern_name.setText(default_name)
                 self.view.input_pattern_name.selectAll()
                 self.view.input_pattern_name.setFocus()
-            else:
-                self.refresh_patterns_list()
+            elif self.view.radio_saved.isChecked():
+                current_name = self.view.combo_patterns.currentText().strip()
+                if current_name:
+                    self.cmd_view_manager.save_pattern(
+                        self.active_protocol, current_name, self.temp_in_memory_config
+                    )
 
     def _execute_mapping_dialog(self) -> bool:
         saved_commands = self.patterns_manager.load_patterns_names(self.active_protocol)
