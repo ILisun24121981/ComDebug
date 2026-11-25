@@ -220,11 +220,17 @@ class StructuresDisplayView(QDialog):
             return f"0b{v >> 24:08b}_{v >> 16 & 0xFF:08b}_{v >> 8 & 0xFF:08b}_{v & 0xFF:08b}"
 
         # Декодирование знака для стандартных знаковых Си-типов
-        if "int16" in f_type or "short" in f_type:
-            return str(value if value < 32768 else value - 65536)
-        if "int8" in f_type or "char" in f_type:
-            if "unsigned" not in f_type and "uint" not in f_type:
+        is_unsigned = ("unsigned" in f_type) or ("uint" in f_type) or (":" in f_type)
+
+        if not is_unsigned:
+            if "int8" in f_type or "char" in f_type:
                 return str(value if value < 128 else value - 256)
+            if "int16" in f_type or "short" in f_type:
+                return str(value if value < 32768 else value - 65536)
+            if "int32" in f_type or f_type in ("int", "long"):
+                return str(value if value < 2147483648 else value - 4294967296)
+            if "int64" in f_type or "long long" in f_type:
+                return str(value if value < 9223372036854775808 else value - 18446744073709551616)
 
         return str(value)
 
