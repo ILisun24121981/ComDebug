@@ -15,8 +15,6 @@ class StructuresDisplayView(QDialog):
     def __init__(self, active_mappings: dict, structures_definitions: dict, is_unsaved: bool = False, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Монитор декомпозиции структур данных (Gels/Aps)")
-        self.resize(850, 520)
-        self.setMinimumSize(450, 350)
 
         self.value_inputs_registry = {}
         self.raw_values_cache = {}
@@ -49,6 +47,30 @@ class StructuresDisplayView(QDialog):
         )
         self.unsaved_label.setVisible(is_unsaved)
         main_layout.addWidget(self.unsaved_label)
+
+        self._adjust_window_size()
+
+    def _adjust_window_size(self):
+        """Подгоняет ширину окна строго под количество отрисованных структур."""
+        frames_count = len(self.value_inputs_registry)
+        if frames_count == 0:
+            self.resize(450, 200)
+            self.setMinimumSize(320, 150)
+            return
+
+        # Ширина одного фрейма (290) + отступы между фреймами (12) + поля лейаутов (10*2 + 5*2 = 30) + запас на скроллбар (22)
+        frame_width = 290
+        spacing = 12
+        margins_and_scrollbar = 52
+        target_width = frames_count * frame_width + (frames_count - 1) * spacing + margins_and_scrollbar
+
+        # Ограничиваем максимальную ширину размером доступного экрана, чтобы окно не ушло за края монитора
+        screen = self.screen() or (self.parent().screen() if self.parent() else None)
+        max_screen_width = int(screen.availableGeometry().width() * 0.92) if screen else 1600
+        final_width = min(target_width, max_screen_width)
+
+        self.setMinimumSize(min(340, final_width), 350)
+        self.resize(final_width, 520)
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 2 С ЛОГАМИ) ===
 
     def _build_telemetry_frames(self, active_mappings: dict, structures_definitions: dict):
