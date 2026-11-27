@@ -1,4 +1,5 @@
 # === ФАЙЛ: app/models/CmdPatternsManager.py (ЦЕЛИКОМ) ===
+import sys
 import json
 import pathlib
 import re
@@ -11,7 +12,12 @@ class CmdPatternsManager:
     """
 
     def __init__(self):
-        self.config_dir = pathlib.Path("./Config")
+        if getattr(sys, 'frozen', False):
+            base_dir = pathlib.Path(sys.executable).resolve().parent
+        else:
+            base_dir = pathlib.Path(".").resolve()
+
+        self.config_dir = base_dir / "Config"
         self.config_dir.mkdir(exist_ok=True)
 
     def load_patterns_names(self, protocol_name: str) -> list[str]:

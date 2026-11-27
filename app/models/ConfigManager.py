@@ -1,9 +1,9 @@
 import os
+import sys
 import json
 import pathlib
 import xml.etree.ElementTree as ET
 from typing import Dict, Any, Optional
-
 
 class ConfigManager:
     """
@@ -12,11 +12,18 @@ class ConfigManager:
     """
 
     def __init__(self):
-        self.project_root: pathlib.Path = pathlib.Path(os.getcwd()).resolve()
-        self.cmd_json_path: pathlib.Path = self.project_root / "Config" / "cmd.json"
-        self.port_json_path: pathlib.Path = self.project_root / "Config" / "port_settings.json"
-        self.struct_path: pathlib.Path = self.project_root / "Config" / "struct.xml"
-        self.ids_json_path: pathlib.Path = self.project_root / "Config" / "IDS_ID.json"
+        if getattr(sys, 'frozen', False):
+            self.project_root: pathlib.Path = pathlib.Path(sys.executable).resolve().parent
+        else:
+            self.project_root: pathlib.Path = pathlib.Path(os.getcwd()).resolve()
+
+        config_dir = self.project_root / "Config"
+        config_dir.mkdir(exist_ok=True)
+
+        self.cmd_json_path: pathlib.Path = config_dir / "cmd.json"
+        self.port_json_path: pathlib.Path = config_dir / "port_settings.json"
+        self.struct_path: pathlib.Path = config_dir / "struct.xml"
+        self.ids_json_path: pathlib.Path = config_dir / "IDS_ID.json"
 
     @staticmethod
     def _parse_int(value: Any) -> int:

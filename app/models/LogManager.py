@@ -1,3 +1,4 @@
+import sys
 import pathlib
 
 
@@ -8,8 +9,13 @@ class LogManager:
     """
 
     def __init__(self):
-        # Автоматически резервируем директорию для логов, если потребуется локальное хранение
-        self.logs_dir = pathlib.Path("./Logs")
+        if getattr(sys, 'frozen', False):
+            base_dir = pathlib.Path(sys.executable).resolve().parent
+        else:
+            base_dir = pathlib.Path(".").resolve()
+
+        # Автоматически резервируем директорию для логов строго рядом с приложением
+        self.logs_dir = base_dir / "Logs"
         self.logs_dir.mkdir(exist_ok=True)
 
     def write_log_to_file(self, file_path_str: str, text_content: str) -> bool:

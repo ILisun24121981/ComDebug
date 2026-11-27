@@ -1,3 +1,4 @@
+import os
 import sys
 import pathlib
 import traceback
@@ -7,21 +8,56 @@ from app.models.ConfigManager import ConfigManager
 from app.views.MainWindow import MainWindow
 from app.controllers.ApplicationController import ApplicationController
 
+
+def get_base_dir() -> pathlib.Path:
+    """Возвращает директорию рядом с .exe после сборки или корень проекта при отладке."""
+    if getattr(sys, 'frozen', False):
+        return pathlib.Path(sys.executable).resolve().parent
+    return pathlib.Path(".").resolve()
+
+
+# Защита потоков вывода при сборке с флагом --windowed (когда консоли нет)
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
 # Включаем низкоуровневый дамп стека при C++ сбоях
-faulthandler.enable()
+if getattr(sys, 'frozen', False):
+    _crash_log_file = open(get_base_dir() / "crash.log", "a", encoding="utf-8")
+    faulthandler.enable(file=_crash_log_file)
+else:
+    faulthandler.enable()
+
 
 def global_exception_hook(exc_type, exc_value, exc_tb):
-    print("\n" + "=" * 60, file=sys.stderr, flush=True)
-    print("[CRITICAL PYTHON EXCEPTION IN QT SLOT]", file=sys.stderr, flush=True)
-    traceback.print_exception(exc_type, exc_value, exc_tb, file=sys.stderr)
-    print("=" * 60 + "\n", file=sys.stderr, flush=True)
+    error_lines = [
+        "\n" + "=" * 60,
+        "[CRITICAL PYTHON EXCEPTION IN QT SLOT]",
+        "".join(traceback.format_exception(exc_type, exc_value, exc_tb)).rstrip(),
+        "=" * 60 + "\n"
+    ]
+    full_msg = "\n".join(error_lines)
+
+    print(full_msg, file=sys.stderr, flush=True)
+
+    # В собранном .exe дополнительно пишем неперехваченные ошибки в crash.log рядом с программой
+    if getattr(sys, 'frozen', False):
+        try:
+            with open(get_base_dir() / "crash.log", "a", encoding="utf-8") as f:
+                f.write(full_msg + "\n")
+        except Exception:
+            pass
+
     sys.__excepthook__(exc_type, exc_value, exc_tb)
+
 
 sys.excepthook = global_exception_hook
 
+
 def ensure_config_environment():
-    """Гарантирует физическое наличие структуры папок конфигураций."""
-    cfg_dir = pathlib.Path("./Config")
+    """Гарантирует физическое наличие структуры папок конфигураций строго рядом с приложением."""
+    cfg_dir = get_base_dir() / "Config"
     cfg_dir.mkdir(exist_ok=True)
 
     # Минимальный шаблон для настроек портов, если файла нет на диске
