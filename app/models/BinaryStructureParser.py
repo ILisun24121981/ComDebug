@@ -1,0 +1,408 @@
+# === ФАЙЛ: app/models/BinaryStructureParser.py (ЧАСТЬ 1 ИЗ 4) ===
+import copy
+import struct
+import re
+
+
+class BinaryStructureParser:
+    """
+    Чистый бинарный парсер структур данных Си (без зависимостей от GUI).
+    Распаковывает статические (Fields) и динамические (Blocks: fields, discriminator, switch)
+    структуры из папки Structures/ и возвращает унифицированный словарь значений.
+    """
+
+    def __init__(self):
+        self.c_type_mapping = {
+            "uint32_t": "I", "unsigned int": "I", "unsigned long": "I",
+            "int32_t": "i", "int": "i", "long": "i",
+            "uint16_t": "H", "unsigned short": "H",
+            "int16_t": "h", "short": "h",
+            "uint8_t": "B", "unsigned char": "B",
+            "int8_t": "b", "char": "b", "signed char": "b",
+            "uint64_t": "Q", "unsigned long long": "Q",
+            "int64_t": "q", "long long": "q",
+            "float": "f",
+            "double": "d"
+        }
+
+    @staticmethod
+    def parse_int_key(key_str: str) -> int:
+        s = str(key_str).strip()
+        if s.lower().startswith("0x"):
+            return int(s, 16)
+        return int(s)
+
+    @classmethod
+    def normalize_values_map(cls, raw_values: dict) -> dict[int, str]:
+        if not isinstance(raw_values, dict):
+            return {}
+        normalized = {}
+        for k, label in raw_values.items():
+            try:
+                normalized[cls.parse_int_key(k)] = str(label)
+            except ValueError:
+                continue
+        return normalized
+
+    @classmethod
+    def _apply_bitfields_overrides(cls, bitfields_list: list, bf_overrides: dict):
+        if not isinstance(bitfields_list, list) or not isinstance(bf_overrides, dict):
+            return
+        for bf in bitfields_list:
+            if not isinstance(bf, dict):
+                continue
+            if "discriminator_id" in bf and "Variants" in bf:
+                for sub_list in bf.get("Variants", {}).values():
+                    if isinstance(sub_list, list):
+                        cls._apply_bitfields_overrides(sub_list, bf_overrides)
+                continue
+            bf_name = bf.get("name")
+            if bf_name in bf_overrides and isinstance(bf_overrides[bf_name], dict):
+                bf.update(copy.deepcopy(bf_overrides[bf_name]))
+
+    @classmethod
+    def resolve_fields_source(cls, block_or_variant: dict, all_structures: dict) -> list:
+        """Извлекает список полей из ref_struct (с наложением overrides) или из Fields."""
+        ref_name = block_or_variant.get("ref_struct")
+        if ref_name and ref_name in all_structures:
+            base_fields = copy.deepcopy(all_structures[ref_name].get("fields", []))
+            overrides = block_or_variant.get("overrides", {})
+            if isinstance(overrides, dict) and overrides:
+                for field in base_fields:
+                    f_name = field.get("name")
+                    if f_name in overrides and isinstance(overrides[f_name], dict):
+                        ov_copy = copy.deepcopy(overrides[f_name])
+                        bf_overrides = ov_copy.pop("bitfields_overrides", None)
+                        field.update(ov_copy)
+                        if bf_overrides and isinstance(field.get("bitfields"), list):
+                            cls._apply_bitfields_overrides(field["bitfields"], bf_overrides)
+            return base_fields
+        return block_or_variant.get("Fields", [])
+# === ФАЙЛ: app/models/BinaryStructureParser.py (ЧАСТЬ 2 ИЗ 4) ===
+    def _extract_bitfields_recursive(
+        self,
+        container_val: int,
+        bitfields_defs: list,
+        discriminators_values: dict,
+        all_items_report: dict,
+        out_bits_list: list
+    ):
+        """Рекурсивно извлекает битовые поля, битовые дискриминаторы и условные битовые ветки."""
+        if not isinstance(bitfields_defs, list):
+            return
+
+        for bf in bitfields_defs:
+            if not isinstance(bf, dict):
+                continue
+
+            if "discriminator_id" in bf and "Variants" in bf:
+                disc_id = bf.get("discriminator_id", "")
+                if disc_id not in discriminators_values:
+                    continue
+                disc_val = discriminators_values[disc_id]
+                variants = bf.get("Variants", {})
+
+                matched_sub_list = None
+                for key_str, sub_defs in variants.items():
+                    try:
+                        if self.parse_int_key(key_str) == disc_val:
+                            matched_sub_list = sub_defs
+                            break
+                    except ValueError:
+                        continue
+
+                if isinstance(matched_sub_list, list):
+                    self._extract_bitfields_recursive(
+                        container_val,
+                        matched_sub_list,
+                        discriminators_values,
+                        all_items_report,
+                        out_bits_list
+                    )
+                continue
+
+            bf_name = bf.get("name", "bit_field")
+            bf_offset = int(bf.get("offset", 0))
+            bf_width = int(bf.get("width", 1))
+            bf_values = self.normalize_values_map(bf.get("values", {}))
+
+            mask = (1 << bf_width) - 1
+            bf_val = int((container_val >> bf_offset) & mask)
+
+            disc_id = bf.get("id")
+            if disc_id:
+                discriminators_values[disc_id] = bf_val
+
+            info = {
+                "name": bf_name,
+                "type": f"bitfield:{bf_width}",
+                "value": bf_val,
+                "values_map": bf_values,
+                "matched_label": bf_values.get(bf_val, "")
+            }
+            out_bits_list.append(info)
+            all_items_report[bf_name] = info
+            if disc_id:
+                all_items_report[disc_id] = info
+# === ФАЙЛ: app/models/BinaryStructureParser.py (ЧАСТЬ 3 ИЗ 4) ===
+    def _unpack_fields_sequence(
+        self,
+        fields_list: list,
+        payload_bytes: bytes,
+        offset: int,
+        byte_order_marker: str,
+        discriminators_values: dict,
+        all_items_report: dict,
+        bitfields_by_parent: dict
+    ) -> tuple[bool, int, list[dict]]:
+        """Распаковывает последовательность Си-полей начиная с offset."""
+        if not fields_list:
+            return True, offset, []
+
+        bitfield_pattern = re.compile(r"^([^:]+):(\d+)$")
+        format_parts = [byte_order_marker]
+        queue = []
+
+        current_bit_container_size = 0
+        current_bit_accumulated = 0
+
+        for field in fields_list:
+            f_type = str(field.get("type", "uint32_t")).strip()
+            f_name = field.get("name", "Unknown")
+            f_id = field.get("id")
+            values_map = self.normalize_values_map(field.get("values", {}))
+            sub_bitfields = field.get("bitfields", [])
+            bit_match = bitfield_pattern.match(f_type)
+
+            if bit_match:
+                base_c_type = bit_match.group(1).strip()
+                bit_width = int(bit_match.group(2))
+                sample_fmt = self.c_type_mapping.get(base_c_type, "B")
+                container_bytes = struct.calcsize(sample_fmt)
+
+                if current_bit_container_size == 0 or current_bit_accumulated + bit_width > (container_bytes * 8):
+                    format_parts.append(sample_fmt)
+                    current_bit_container_size = container_bytes
+                    current_bit_accumulated = 0
+
+                queue.append({
+                    "id": f_id,
+                    "name": f_name,
+                    "type": f_type,
+                    "values_map": values_map,
+                    "bitfields": [],
+                    "fmt_idx": len(format_parts) - 2,
+                    "bit_offset": current_bit_accumulated,
+                    "bit_mask": (1 << bit_width) - 1,
+                    "is_bit": True
+                })
+                current_bit_accumulated += bit_width
+            else:
+                current_bit_container_size = 0
+                fmt_char = self.c_type_mapping.get(f_type, "I")
+                format_parts.append(fmt_char)
+
+                queue.append({
+                    "id": f_id,
+                    "name": f_name,
+                    "type": f_type,
+                    "values_map": values_map,
+                    "bitfields": sub_bitfields if isinstance(sub_bitfields, list) else [],
+                    "fmt_idx": len(format_parts) - 2,
+                    "is_bit": False
+                })
+
+        fmt_string = "".join(format_parts)
+        try:
+            expected_size = struct.calcsize(fmt_string)
+        except Exception as e:
+            print(f"[BinaryStructureParser] Ошибка calcsize '{fmt_string}': {e}")
+            return False, offset, []
+
+        if offset + expected_size > len(payload_bytes):
+            return False, offset, []
+
+        try:
+            slice_bytes = bytes(payload_bytes[offset: offset + expected_size])
+            unpacked_raw = struct.unpack(fmt_string, slice_bytes)
+
+            extracted_list = []
+            for item in queue:
+                raw_val = unpacked_raw[item["fmt_idx"]]
+                val = int((raw_val >> item["bit_offset"]) & item["bit_mask"]) if item["is_bit"] else raw_val
+
+                if item["id"]:
+                    discriminators_values[item["id"]] = val
+
+                field_info = {
+                    "name": item["name"],
+                    "type": item["type"],
+                    "value": val,
+                    "values_map": item["values_map"],
+                    "matched_label": item["values_map"].get(val, "")
+                }
+                extracted_list.append(field_info)
+                all_items_report[item["name"]] = field_info
+                if item["id"]:
+                    all_items_report[item["id"]] = field_info
+
+                if item["bitfields"] and isinstance(val, int):
+                    bits_out = []
+                    self._extract_bitfields_recursive(
+                        val,
+                        item["bitfields"],
+                        discriminators_values,
+                        all_items_report,
+                        bits_out
+                    )
+                    bitfields_by_parent[item["name"]] = bits_out
+
+            return True, offset + expected_size, extracted_list
+        except Exception as e:
+            print(f"[BinaryStructureParser] Исключение распаковки: {e}")
+            return False, offset, []
+# === ФАЙЛ: app/models/BinaryStructureParser.py (ЧАСТЬ 4 ИЗ 4 — КОНЕЦ ФАЙЛА) ===
+    def unpack(
+        self,
+        struct_name: str,
+        all_structures: dict,
+        payload_bytes: bytes,
+        byte_order_marker: str
+    ) -> dict | None:
+        """
+        Распаковывает структуру по имени из all_structures.
+        Возвращает унифицированный словарь:
+        {
+            "structure_name": str,
+            "items": { name_or_id: {name, type, value, values_map, matched_label} },
+            "bitfields": { parent_field_name: [ {name, type, value, values_map, matched_label}, ... ] },
+            "blocks": { block_id_or_idx: { "label": str, "fields": [...] } }
+        }
+        """
+        if struct_name not in all_structures:
+            return None
+
+        struct_meta = all_structures[struct_name]
+        discriminators_values = {}
+        all_items = {}
+        bitfields_by_parent = {}
+        blocks_report = {}
+
+        if struct_meta.get("type", "static") != "dynamic":
+            fields_list = struct_meta.get("fields", [])
+            ok, _, extracted = self._unpack_fields_sequence(
+                fields_list, payload_bytes, 0, byte_order_marker,
+                discriminators_values, all_items, bitfields_by_parent
+            )
+            if not ok:
+                return None
+
+            blocks_report["main"] = {
+                "label": struct_name,
+                "fields": extracted
+            }
+            return {
+                "structure_name": struct_name,
+                "items": all_items,
+                "bitfields": bitfields_by_parent,
+                "blocks": blocks_report
+            }
+
+        blocks = struct_meta.get("blocks", [])
+        cursor = 0
+
+        for block_idx, block in enumerate(blocks):
+            b_type = str(block.get("block_type", "fields")).lower().strip()
+            b_id = block.get("id") or f"block_{block_idx}"
+
+            if b_type == "fields":
+                fields_list = self.resolve_fields_source(block, all_structures)
+                ok, new_cursor, extracted = self._unpack_fields_sequence(
+                    fields_list, payload_bytes, cursor, byte_order_marker,
+                    discriminators_values, all_items, bitfields_by_parent
+                )
+                if not ok:
+                    break
+                cursor = new_cursor
+                blocks_report[b_id] = {
+                    "label": block.get("label", b_id),
+                    "fields": extracted
+                }
+
+            elif b_type == "discriminator":
+                disc_id = block.get("id", f"disc_{block_idx}")
+                disc_name = block.get("name", disc_id)
+                disc_type = str(block.get("type", "uint8_t")).strip()
+                disc_values = self.normalize_values_map(block.get("values", {}))
+
+                temp_field = [{"id": disc_id, "name": disc_name, "type": disc_type, "values": block.get("values", {})}]
+                ok, new_cursor, extracted = self._unpack_fields_sequence(
+                    temp_field, payload_bytes, cursor, byte_order_marker,
+                    discriminators_values, all_items, bitfields_by_parent
+                )
+                if not ok or not extracted:
+                    break
+                cursor = new_cursor
+
+                val = extracted[0]["value"]
+                discriminators_values[disc_id] = val
+                info = {
+                    "name": disc_name,
+                    "type": disc_type,
+                    "value": val,
+                    "values_map": disc_values,
+                    "matched_label": disc_values.get(val, "")
+                }
+                all_items[disc_id] = info
+                all_items[disc_name] = info
+
+            elif b_type == "switch":
+                disc_id = block.get("discriminator_id", "")
+                if disc_id not in discriminators_values:
+                    break
+
+                disc_val = discriminators_values[disc_id]
+                variants = block.get("Variants", {})
+
+                matched_variant = None
+                for key_str, var_meta in variants.items():
+                    try:
+                        if self.parse_int_key(key_str) == disc_val:
+                            matched_variant = var_meta
+                            break
+                    except ValueError:
+                        continue
+
+                if matched_variant is None:
+                    if disc_id in all_items and not all_items[disc_id]["matched_label"]:
+                        all_items[disc_id]["matched_label"] = "Неизвестный код"
+                    blocks_report[b_id] = {
+                        "label": f"Неизвестный вариант (0x{disc_val:X})",
+                        "fields": []
+                    }
+                    break
+
+                var_label = matched_variant.get("label") or matched_variant.get("ref_struct") or f"Вариант 0x{disc_val:X}"
+                if disc_id in all_items and not all_items[disc_id]["matched_label"]:
+                    all_items[disc_id]["matched_label"] = var_label
+
+                fields_list = self.resolve_fields_source(matched_variant, all_structures)
+                ok, new_cursor, extracted = self._unpack_fields_sequence(
+                    fields_list, payload_bytes, cursor, byte_order_marker,
+                    discriminators_values, all_items, bitfields_by_parent
+                )
+                if not ok:
+                    break
+                cursor = new_cursor
+
+                blocks_report[b_id] = {
+                    "label": var_label,
+                    "fields": extracted
+                }
+
+        return {
+            "structure_name": struct_name,
+            "items": all_items,
+            "bitfields": bitfields_by_parent,
+            "blocks": blocks_report
+        }

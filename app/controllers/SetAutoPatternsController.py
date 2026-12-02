@@ -1,7 +1,7 @@
 # === ФАЙЛ: app/controllers/SetAutoPatternsController.py (ЧАСТЬ 1 ИЗ 3) ===
 from PyQt6.QtCore import QObject
 from PyQt6.QtWidgets import QDialog, QMessageBox
-from app.views.ManageAutoPollingPatternsView import ManageAutoPollingPatternsView
+from app.views.ManageItemsDialog import ManageItemsDialog
 from app.controllers.ManageAutoPollingPatternsController import (
     ManageAutoPollingPatternsController
 )
@@ -21,7 +21,6 @@ class SetAutoPatternsController(QObject):
         self.active_protocol = "Gels"
         self._block_radio_handler = False
 
-        # Связываем сигналы графических элементов с обработчиками
         self.view.mode_radio_changed.connect(self.handle_mode_radio_changed)
         self.view.btn_initial_config.clicked.connect(self._handle_config_clicked)
         self.view.btn_config.clicked.connect(self._handle_config_clicked)
@@ -30,7 +29,6 @@ class SetAutoPatternsController(QObject):
         self.view.btn_edit_patterns.clicked.connect(self.open_manage_auto_patterns_dialog)
         self.view.btn_save_pattern.clicked.connect(self._handle_save_clicked)
 
-        # Сигнал изменения выбора в выпадающем списке шаблонов
         self.view.combo_patterns.currentTextChanged.connect(self._handle_combo_changed)
 
     def configure_for_protocol(self, protocol_name: str):
@@ -39,28 +37,20 @@ class SetAutoPatternsController(QObject):
         self._block_radio_handler = True
         self.active_protocol = protocol_name
 
-        # Выгружаем список сохраненных наборов с диска и инициализируем модель дефолтным элементом
         self.refresh_patterns_list()
         self._block_radio_handler = False
-
-    # === ФАЙЛ: app/controllers/SetAutoPatternsController.py (ЧАСТЬ 2 ИЗ 3) ===
-
+# === ФАЙЛ: app/controllers/SetAutoPatternsController.py (ЧАСТЬ 2 ИЗ 3) ===
     def refresh_patterns_list(self):
         """
         Выгружает названия шаблонов из JSON и загружает DefaultPattern или строго последний набор.
-        СИНХРОНИЗИРОВАНО: Применяется при каждом переключении протоколов на физическом COM-порту.
         """
         print(f"\n[TRACE-AutoPatterns] Сброс и обновление списков для активного протокола: '{self.active_protocol}'")
         manager = self.auto_ctrl.auto_patterns_manager
 
-        # Вычитываем сырой корневой словарь JSON-файла для нового протокола
         raw_file_data = manager._read_file(self.active_protocol)
-
-        # Получаем чистый список имен шаблонов (исключая служебные поля метаданных)
         names = [k for l in [manager.load_pattern_names(self.active_protocol)] for k in l if k != "DefaultPattern"]
         print(f"[TRACE-AutoPatterns] Шаблоны, найденные на диске для {self.active_protocol}: {names}")
 
-        # Блокируем шторм графических сигналов на время полной перестройки комбобокса
         self.view.combo_patterns.blockSignals(True)
         self.view.combo_patterns.clear()
         if names:
@@ -71,35 +61,28 @@ class SetAutoPatternsController(QObject):
             print(f"[TRACE-AutoPatterns] Шаблоны для протокола {self.active_protocol} отсутствуют. Очистка модели.")
             self.view.show_initial_empty_state()
             self.auto_ctrl.model.current_pattern_name = ""
-            # Очищаем модель, чтобы старый протокол не оставался в памяти
             self.auto_ctrl.model.update_configuration(mode="fixed", global_int=2000, chain_del=5000, config={})
         else:
             if self.view.radio_saved.isChecked():
                 print("[TRACE-AutoPatterns] Режим 'Сохраненный' активен. Переходим к сквозной инициализации...")
                 self.view.set_saved_mode_view()
 
-                # Принудительно затираем старое имя в модели, чтобы запустить чистый поиск по новому файлу
                 self.auto_ctrl.model.current_pattern_name = ""
 
-                # 1. Сначала проверяем наличие сохраненной переменной DefaultPattern в метаданных файла нового протокола
                 default_from_file = raw_file_data.get("DefaultPattern", "")
                 if default_from_file and default_from_file in names:
                     target_name = default_from_file
                     print(
                         f"[TRACE-AutoPatterns] Найдена переменная DefaultPattern для {self.active_protocol}. Выбор: '{target_name}'")
                 else:
-                    # 2. Если переменной нет, берем СТРОГО самый последний шаблон из списка на диске нового протокола
                     target_name = names[-1]
                     print(
                         f"[TRACE-AutoPatterns] DefaultPattern отсутствует. Авто-выбор ПОСЛЕДНЕГО набора: '{target_name}'")
 
-                # Синхронизируем текст выпадающего списка в интерфейсе
                 self.view.combo_patterns.blockSignals(True)
                 self.view.combo_patterns.setCurrentText(target_name)
                 self.view.combo_patterns.blockSignals(False)
 
-                # СКВОЗНОЙ ХУК: Временно открываем блокировщик радио-хэндлеров, чтобы гарантированно
-                # прописать параметры выбранного шаблона нового протокола в модель AutoPollingModel
                 old_block_state = self._block_radio_handler
                 self._block_radio_handler = False
                 try:
@@ -119,7 +102,6 @@ class SetAutoPatternsController(QObject):
         print(f"[TRACE-AutoPatterns] Данные прочитаны с диска для модели: {config}")
 
         if config:
-            # Напрямую передаем чистый JSON-конфиг в обновленную модель
             self.auto_ctrl.model.update_configuration(
                 mode=config.get("mode", "fixed"),
                 global_int=config.get("global_interval_ms", 2000),
@@ -189,9 +171,7 @@ class SetAutoPatternsController(QObject):
                 self.auto_ctrl.model.patterns_config = new_config["patterns"]
             else:
                 self._execute_save_to_disk(active_pattern_name)
-
-    # === ФАЙЛ: app/controllers/SetAutoPatternsController.py (ЧАСТЬ 3 ИЗ 3) ===
-
+# === ФАЙЛ: app/controllers/SetAutoPatternsController.py (ЧАСТЬ 3 ИЗ 3 — КОНЕЦ ФАЙЛА) ===
     def _handle_save_clicked(self):
         """Вызывается при ручном сохранении (в режиме Новый)."""
         name = self.view.input_pattern_name.text().strip()
@@ -206,7 +186,8 @@ class SetAutoPatternsController(QObject):
 
     def _execute_save_to_disk(self, target_name: str):
         """Внутренний метод записи текущей конфигурации модели на диск и принудительного обновления UI."""
-        if target_name == "DefaultPattern": return
+        if target_name == "DefaultPattern":
+            return
         print(f"[TRACE-AutoPatterns] Запуск записи на диск для шаблона: '{target_name}'")
 
         raw_patterns = self.auto_ctrl.model.patterns_config
@@ -227,7 +208,6 @@ class SetAutoPatternsController(QObject):
             "patterns": filtered_patterns
         }
 
-        # ЖЕСТКАЯ БЛОКИРОВКА СИГНАЛОВ НА ВРЕМЯ ВСЕГО ЦИКЛА ПЕРЕРИСОВКИ
         self.view.blockSignals(True)
         self._block_radio_handler = True
 
@@ -284,7 +264,13 @@ class SetAutoPatternsController(QObject):
     def open_manage_auto_patterns_dialog(self):
         manager = self.auto_ctrl.auto_patterns_manager
         names = [k for l in [manager.load_pattern_names(self.active_protocol)] for k in l if k != "DefaultPattern"]
-        dialog = ManageAutoPollingPatternsView(names, parent=self.view)
+        dialog = ManageItemsDialog(
+            names,
+            title="Редактирование конфигураций автоопроса",
+            empty_text="Нет сохраненных конфигураций",
+            single_file_path=manager._get_file_path(self.active_protocol),
+            parent=self.view
+        )
         controller = ManageAutoPollingPatternsController(
             dialog, manager, self.active_protocol
         )
@@ -295,14 +281,12 @@ class SetAutoPatternsController(QObject):
         """Вызывается при клике по кнопке 'Запустить'. Запоминает DefaultPattern на диске."""
         print("[TRACE-AutoPatterns] Нажата кнопка СТАРТ автоопроса.")
 
-        # Фиксируем имя активного запущенного шаблона из модели
         active_template_name = getattr(self.auto_ctrl.model, "current_pattern_name", "")
         print(f"[TRACE-AutoPatterns] Запускаемый в работу рабочий шаблон: '{active_template_name}'")
 
         if active_template_name and active_template_name != "DefaultPattern":
             try:
                 manager = self.auto_ctrl.auto_patterns_manager
-                # Читаем файл целиком, записываем мета-поле DefaultPattern и сохраняем обратно на диск
                 file_data = manager._read_file(self.active_protocol)
                 file_data["DefaultPattern"] = active_template_name
                 manager._write_file(self.active_protocol, file_data)
@@ -311,6 +295,5 @@ class SetAutoPatternsController(QObject):
             except Exception as e:
                 print(f"[TRACE-AutoPatterns] Не удалось сохранить DefaultPattern в метаданные: {e}")
 
-        # Вызываем оригинальный метод запуска фоновой сессии
         is_saved = self.view.radio_saved.isChecked()
         self.auto_ctrl.handle_start_by_ui_context(is_saved)

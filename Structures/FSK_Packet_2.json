@@ -1,0 +1,42 @@
+{
+  "//_COMMENT_//": "Пакет технологических параметров N2 (12 байт)",
+  "Structure_Name": "FSK_Packet_2",
+  "Total_Size_Bytes": 12,
+  "Fields": [
+    {
+      "name": "Shock_Impact",
+      "type": "uint16_t",
+      "description": "Ударное воздействие"
+    },
+    {
+      "name": "UT_RPM",
+      "type": "uint16_t",
+      "description": "Обороты верхнего генератора [об/мин] (0...10000)"
+    },
+    {
+      "name": "LT_RPM",
+      "type": "uint16_t",
+      "description": "Обороты нижнего генератора [об/мин] (0...10000)"
+    },
+    {
+      "name": "CC_RPM",
+      "type": "int16_t",
+      "description": "Средние обороты прибора / колонны [об/мин] (0...255)"
+    },
+    {
+      "name": "CU_RPM",
+      "type": "int16_t",
+      "description": "Обороты модуля управления [2 об/мин] (-127...128)"
+    },
+    {
+      "name": "RMS_BHA_ACC",
+      "type": "uint8_t",
+      "description": "RMS вращательных ускорений КНБК"
+    },
+    {
+      "name": "PWM_AVG",
+      "type": "int8_t",
+      "description": "Среднее значение PWM [%] (-100...100)"
+    }
+  ]
+}

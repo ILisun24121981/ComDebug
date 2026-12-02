@@ -1,0 +1,32 @@
+{
+  "//_COMMENT_//": "Пакет секторной и интегральной гаммы (10 байт, GammaType = uint16_t)",
+  "Structure_Name": "FSK_Packet_4",
+  "Total_Size_Bytes": 10,
+  "Fields": [
+    {
+      "name": "Gamma_Up",
+      "type": "uint16_t",
+      "description": "Гамма верх [cpm]"
+    },
+    {
+      "name": "Gamma_Down",
+      "type": "uint16_t",
+      "description": "Гамма низ [cpm]"
+    },
+    {
+      "name": "Gamma_Left",
+      "type": "uint16_t",
+      "description": "Гамма лево [cpm]"
+    },
+    {
+      "name": "Gamma_Right",
+      "type": "uint16_t",
+      "description": "Гамма право [cpm]"
+    },
+    {
+      "name": "GammaAvg",
+      "type": "uint16_t",
+      "description": "Интегральная гамма [cpm]"
+    }
+  ]
+}

@@ -311,11 +311,14 @@ class ApplicationController(QObject):
                     print(
                         f"[TRACE-AppController] Передача бинарного кадра Gels в StructuresDisplayController. Шаблон: '{current_mapping_name}'")
 
-                    self._dispatch_payload_to_structures_display(
-                        active_proto=active_proto,
-                        sent_cmd=sent_cmd,
-                        payload_bytes=frame.get("payload", b"")
-                    )
+                    try:
+                        self._dispatch_payload_to_structures_display(
+                            active_proto=active_proto,
+                            sent_cmd=sent_cmd,
+                            payload_bytes=frame.get("payload", b"")
+                        )
+                    except Exception as e:
+                        self.port_logger_controller.write_log("err", f"Ошибка отображения данных: {e}")
 
                     if self.auto_polling_controller.is_running:
                         self.auto_polling_controller.schedule_next_step()

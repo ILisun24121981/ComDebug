@@ -1,4 +1,4 @@
-# === ФАЙЛ: app/models/CmdViewManager.py ===
+# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 1 ИЗ 7) ===
 import json
 import pathlib
 import sys
@@ -7,51 +7,82 @@ import re
 
 class CmdViewManager:
     """
-    Модель управления картой соответствий команд и представлений (MVC Model).
-    Изолированно работает с комплексными шаблонами в папке ViewMappings.
+    Модель управления картой соответствий команд, бинарными структурами (Structures/)
+    и визуальными представлениями (ViewStructures/).
     """
 
     def __init__(self):
-        # Автоматическое определение пути запуска (для отладки в IDE vs Сборка в EXE)
         if getattr(sys, 'frozen', False):
-            base_dir = pathlib.Path(sys.executable).parent
+            base_dir = pathlib.Path(sys.executable).resolve().parent
         else:
             base_dir = pathlib.Path(".").resolve()
 
-        # Гарантируем физическое наличие папки ViewMappings
         self.mappings_dir = base_dir / "ViewMappings"
         self.mappings_dir.mkdir(exist_ok=True)
 
-        # Гарантируем физическое наличие папки ViewStructures в корне
+        self.structures_dir = base_dir / "Structures"
+        self.structures_dir.mkdir(exist_ok=True)
+
         self.view_structs_dir = base_dir / "ViewStructures"
         self.view_structs_dir.mkdir(exist_ok=True)
 
     def _get_file_path(self, protocol_name: str) -> pathlib.Path:
         return self.mappings_dir / f"{protocol_name}CmdViewMappings.json"
 
-    def load_available_view_structures(self) -> dict:
-        """Сканирует папку ViewStructures и парсит JSON-файлы описания View."""
+    def load_available_binary_structures(self) -> dict:
+        """Сканирует папку Structures/ и парсит описания бинарных протоколов."""
         available_structs = {}
-        if not self.view_structs_dir.exists():
+        if not self.structures_dir.exists():
             return available_structs
+
+        for file_path in self.structures_dir.glob("*.json"):
+            try:
+                with open(file_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+            except Exception as e:
+                print(f"[CmdViewManager] Ошибка парсинга бинарной структуры {file_path.name}: {e}")
+                continue
+
+            struct_name = file_path.stem
+            if "Blocks" in data or str(data.get("Structure_Type", "")).lower().strip() == "dynamic":
+                available_structs[struct_name] = {
+                    "type": "dynamic",
+                    "blocks": data.get("Blocks", []),
+                    "fields": []
+                }
+            else:
+                available_structs[struct_name] = {
+                    "type": "static",
+                    "size": data.get("Total_Size_Bytes", 0),
+                    "fields": data.get("Fields", [])
+                }
+
+        return available_structs
+# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 2 ИЗ 7) ===
+    def load_available_view_structures(self) -> dict:
+        """Сканирует папку ViewStructures/ и парсит визуальные раскладки (TopBar и Cards)."""
+        available_views = {}
+        if not self.view_structs_dir.exists():
+            return available_views
 
         for file_path in self.view_structs_dir.glob("*.json"):
             try:
                 with open(file_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
-
-                struct_name = file_path.stem
-                size = data.get("Total_Size_Bytes", 0)
-                fields = data.get("Fields", [])
-
-                available_structs[struct_name] = {
-                    "size": size,
-                    "fields": fields
-                }
             except Exception as e:
-                print(f"[CmdViewManager] Ошибка парсинга структуры {file_path.name}: {e}")
+                print(f"[CmdViewManager] Ошибка парсинга отображения {file_path.name}: {e}")
+                continue
 
-        return available_structs
+            view_name = file_path.stem
+            target_struct = str(data.get("Target_Structure", "")).strip() or view_name
+            available_views[view_name] = {
+                "target_structure": target_struct,
+                "top_bar": data.get("TopBar", []),
+                "cards": data.get("Cards", []),
+                "raw_data": data
+            }
+
+        return available_views
 
     def load_pattern_names(self, protocol_name: str) -> list[str]:
         """Возвращает список названий сохраненных комплексных конфигураций."""
@@ -65,21 +96,18 @@ class CmdViewManager:
 
     @staticmethod
     def _natural_sort_key(text: str):
-        """Ключ для естественной алфавитной сортировки (Temp2 перед Temp10)."""
         return [
             int(part) if part.isdigit() else part.lower()
             for part in re.split(r"(\d+)", text)
         ]
 
     def _sort_patterns_dict(self, data: dict) -> dict:
-        """Сортирует конфигурации отображения по алфавиту."""
         sorted_dict = {}
         for key in sorted(data.keys(), key=self._natural_sort_key):
             sorted_dict[key] = data[key]
         return sorted_dict
-
+# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 3 ИЗ 7) ===
     def save_pattern(self, protocol_name: str, name: str, config: dict) -> bool:
-        """Записывает комплексную конфигурацию маппингов на диск с сортировкой."""
         if not protocol_name or not name:
             return False
         data = self._read_file(protocol_name)
@@ -87,7 +115,6 @@ class CmdViewManager:
         return self._write_file(protocol_name, self._sort_patterns_dict(data))
 
     def delete_patterns(self, protocol_name: str, names: list[str]) -> bool:
-        """Удаляет выбранные конфигурации маппингов и пересортировывает файл."""
         if not protocol_name or not names:
             return False
         data = self._read_file(protocol_name)
@@ -97,14 +124,12 @@ class CmdViewManager:
         return self._write_file(protocol_name, self._sort_patterns_dict(data))
 
     def generate_next_default_name(self, protocol_name: str) -> str:
-        """Автоматически вычисляет и возвращает следующее имя TempX по аналогии с автоопросом."""
         names = self.load_pattern_names(protocol_name)
         if not names:
             return "Temp1"
 
         max_num = 0
         pattern = re.compile(r"^Temp(\d+)$", re.IGNORECASE)
-
         for name in names:
             match = pattern.match(name.strip())
             if match:
@@ -112,10 +137,7 @@ class CmdViewManager:
                 if num > max_num:
                     max_num = num
 
-        if max_num == 0:
-            return "Temp1"
-
-        return f"Temp{max_num + 1}"
+        return "Temp1" if max_num == 0 else f"Temp{max_num + 1}"
 
     def _read_file(self, protocol_name: str) -> dict:
         if not protocol_name:
@@ -137,74 +159,234 @@ class CmdViewManager:
             return True
         except Exception:
             return False
-
-    def generate_next_struct_default_name(self) -> str:
-        """Сканирует папку ViewStructures и вычисляет следующее имя TempX по аналогии с шаблонами."""
-        if not self.view_structs_dir.exists():
-            return "Temp1"
+# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 4 ИЗ 7) ===
+    def _generate_next_name_in_dir(self, target_dir: pathlib.Path, prefix: str = "Temp") -> str:
+        if not target_dir.exists():
+            return f"{prefix}1"
 
         max_num = 0
-        pattern = re.compile(r"^Temp(\d+)$", re.IGNORECASE)
-
-        # Сканируем все JSON файлы в папке структур отображения
-        for file_path in self.view_structs_dir.glob("*.json"):
+        pattern = re.compile(rf"^{re.escape(prefix)}(\d+)$", re.IGNORECASE)
+        for file_path in target_dir.glob("*.json"):
             match = pattern.match(file_path.stem.strip())
             if match:
                 num = int(match.group(1))
                 if num > max_num:
                     max_num = num
 
-        if max_num == 0:
-            return "Temp1"
+        return f"{prefix}1" if max_num == 0 else f"{prefix}{max_num + 1}"
 
-        return f"Temp{max_num + 1}"
+    def generate_next_binary_struct_default_name(self) -> str:
+        return self._generate_next_name_in_dir(self.structures_dir, prefix="Struct")
 
-    def create_empty_structure_template(self, struct_name: str) -> tuple[bool, str]:
-        """Физически создает новый файл-заготовку на диске с нативными типами данных языка Си."""
+    def generate_next_struct_default_name(self) -> str:
+        return self._generate_next_name_in_dir(self.view_structs_dir, prefix="View")
+
+    @staticmethod
+    def _reveal_file_in_explorer(file_path: pathlib.Path):
+        import os
+        import subprocess
+        normalized_path = os.path.abspath(str(file_path))
+        if os.name == 'nt':
+            subprocess.Popen(f'explorer /select,"{normalized_path}"')
+        else:
+            subprocess.Popen(['xdg-open', os.path.dirname(normalized_path)])
+# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 5 ИЗ 7) ===
+    def create_binary_structure_template(self, struct_name: str) -> tuple[bool, str]:
+        """Создает файл-заготовку бинарной структуры в папке Structures/ со всеми примерами и инструкцией наверху."""
         if not struct_name:
-            return False, "Имя структуры пустое"
+            return False, "Имя структуры данных пустое"
 
-        file_path = self.view_structs_dir / f"{struct_name}.json"
-        if file_path.exists():
-            return False, f"Файл {struct_name}.json уже существует!"
+        bin_path = self.structures_dir / f"{struct_name}.json"
+        if bin_path.exists():
+            return False, f"Файл структуры данных {struct_name}.json уже существует!"
 
-        # Генерируем наполнение файла с примерами типов данных ANSI C и произвольных битовых полей
-        template_content = {
-            "//_COMMENT_//": "ЗАПОЛНИТЕ СТРУКТУРУ ДАННЫМИ В ФОРМАТЕ УКАЗАННОМ В ПРИМЕРЕ (ТИПЫ ДАННЫХ С)",
+        binary_template = {
+            "//_COMMENT_//": "ОПИСАНИЕ БИНАРНОГО ПРОТОКОЛА (папка Structures/). Содержит ТОЛЬКО байты, типы Си, биты и ветвления (без настроек GUI).",
+            "//_STRUCTURES_GUIDE_//": [
+                "1. ОБЩИЕ ПРАВИЛА: Имя файла без '.json' — имя структуры ('Target_Structure' / 'ref_struct').",
+                "   Порядок байт: Aps -> Big-Endian (>), Gels/Uni -> Little-Endian (<).",
+                "2. ДВА ФОРМАТА ФАЙЛА:",
+                "   А) Простой пакет фиксированного состава: укажите в корне массив 'Fields': [ ... ] (без 'Blocks').",
+                "   Б) Пакет с дискриминаторами и ветвлениями: укажите в корне массив 'Blocks': [ ... ].",
+                "3. ТИПЫ СИ: 'uint8_t', 'int8_t', 'uint16_t', 'int16_t', 'uint32_t', 'int32_t', 'uint64_t', 'int64_t', 'float', 'double', '<тип>:<биты>'.",
+                "4. БИТОВЫЕ ПОЛЯ: 'bitfields': [{'name': 'Flag', 'offset': 0, 'width': 1, 'values': {'0': 'Нет', '1': 'Да'}}].",
+                "   Если элементу задать 'id', он становится дискриминатором для условных битов внутри 'bitfields' и для блоков 'switch'.",
+                "   Если бит-дискриминатор лежит в старших битах (например, offset: 15), опишите его в 'bitfields' первым.",
+                "5. ТИПЫ БЛОКОВ В 'Blocks' И НАЛОЖЕНИЕ МАСОК ('overrides'):",
+                "   - 'fields': безусловный блок ('id', 'Fields': [...] или 'ref_struct': 'ИмяФайлаИзStructures').",
+                "   - 'discriminator': считывает селектор ('id', 'type', опционально 'values'). Должен идти РАНЬШЕ, чем 'switch'.",
+                "   - 'switch': ветвление по 'discriminator_id' из словаря 'Variants' (ключи в HEX '0x01' или DEC '1').",
+                "   - 'overrides': накладывает изменения поверх 'ref_struct' (полная замена 'bitfields' или точечная правка 'bitfields_overrides')."
+            ],
             "Structure_Name": struct_name,
-            "Total_Size_Bytes": 22,
-            "Fields": [
-                {"name": "status_flags", "type": "uint32_t", "description": "Беззнаковое 32-битное целое Си (4 байта)"},
-                {"name": "temperature", "type": "int16_t", "description": "Знаковое 16-битное целое Си (2 байта)"},
-                {"name": "param_float", "type": "float", "description": "Число с плавающей точкой Си (4 байта)"},
-                {"name": "param_char", "type": "char", "description": "Символьный тип Си / знаковый байт (1 байт)"},
-                {"name": "param_uint8", "type": "uint8_t", "description": "Беззнаковый байт Си (1 байт)"},
-
-                {"name": "bitfield_stick", "type": "uint8_t:3",
-                 "description": "Произвольное битовое поле (3 бита из общего uint8_t)"},
-                {"name": "bitfield_slip", "type": "uint8_t:5",
-                 "description": "Произвольное битовое поле (оставшиеся 5 бит из того же uint8_t)"},
-
-                {"name": "custom_bit_1", "type": "uint16_t:4",
-                 "description": "Произвольное битовое поле (4 бита из контейнера uint16_t)"},
-                {"name": "custom_bit_2", "type": "uint16_t:12",
-                 "description": "Произвольное битовое поле (12 бит, заполняющие контейнер uint16_t)"}
+            "Blocks": [
+                {
+                    "block_type": "fields",
+                    "id": "blk_header",
+                    "Fields": [
+                        {
+                            "name": "Status_Word",
+                            "type": "uint32_t",
+                            "bitfields": [
+                                {
+                                    "name": "VarDataFlag",
+                                    "id": "disc_vardata_flag",
+                                    "offset": 15,
+                                    "width": 1,
+                                    "values": {"0": "Метод 0", "1": "Метод 1"}
+                                },
+                                {
+                                    "discriminator_id": "disc_vardata_flag",
+                                    "Variants": {
+                                        "0": [
+                                            {"name": "CmdCounter", "offset": 0, "width": 2},
+                                            {"name": "CuRpm", "offset": 2, "width": 2}
+                                        ],
+                                        "1": [
+                                            {"name": "LastCmd", "offset": 0, "width": 8}
+                                        ]
+                                    }
+                                },
+                                {"name": "WorkMode", "offset": 8, "width": 1, "values": {"0": "Ожидание", "1": "Бурение"}},
+                                {"name": "Reserve_Bits", "offset": 28, "width": 4}
+                            ]
+                        },
+                        {"name": "Temp", "type": "int16_t"}
+                    ]
+                },
+# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 6 ИЗ 7) ===
+                {
+                    "block_type": "discriminator",
+                    "id": "disc_packet_type",
+                    "type": "uint8_t",
+                    "values": {
+                        "0x00": "Пустой пакет",
+                        "0x01": "Встроенные и битовые поля",
+                        "0x02": "Ссылка ref_struct без изменений",
+                        "0x03": "Ссылка ref_struct с наложением overrides"
+                    }
+                },
+                {
+                    "block_type": "switch",
+                    "id": "sw_payload",
+                    "discriminator_id": "disc_packet_type",
+                    "Variants": {
+                        "0x00": {"Fields": []},
+                        "0x01": {
+                            "Fields": [
+                                {"name": "Voltage", "type": "uint16_t"},
+                                {"name": "ErrFlags", "type": "uint8_t:3", "values": {"0": "Ок", "1": "Ошибка"}},
+                                {"name": "PadBits", "type": "uint8_t:5"}
+                            ]
+                        },
+                        "0x02": {"ref_struct": "Gamma4"},
+                        "0x03": {
+                            "ref_struct": "Gamma4",
+                            "overrides": {
+                                "Gamma1": {
+                                    "bitfields": [
+                                        {"name": "Sensor_OK", "offset": 0, "width": 1, "values": {"0": "Сбой", "1": "Норма"}},
+                                        {"name": "Gain_Mode", "offset": 1, "width": 2, "values": {"0": "x1", "1": "x2", "2": "x4"}}
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "block_type": "fields",
+                    "id": "blk_footer",
+                    "Fields": [
+                        {"name": "Packet_Counter", "type": "uint16_t"}
+                    ]
+                }
             ]
         }
 
         try:
-            with open(file_path, "w", encoding="utf-8") as f:
-                json.dump(template_content, f, ensure_ascii=False, indent=2)
-
-            import os
-            import subprocess
-
-            normalized_path = os.path.abspath(str(file_path))
-            if os.name == 'nt':
-                subprocess.Popen(f'explorer /select,"{normalized_path}"')
-            else:
-                subprocess.Popen(['xdg-open', os.path.dirname(normalized_path)])
-
-            return True, str(file_path)
+            with open(bin_path, "w", encoding="utf-8") as f:
+                json.dump(binary_template, f, ensure_ascii=False, indent=2)
+            self._reveal_file_in_explorer(bin_path)
+            return True, str(bin_path)
         except Exception as e:
             return False, str(e)
+# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 7 ИЗ 7 — КОНЕЦ ФАЙЛА) ===
+    def create_empty_structure_template(self, struct_name: str) -> tuple[bool, str]:
+        """Создает файл-заготовку визуального отображения в папке ViewStructures/ с инструкцией наверху."""
+        if not struct_name:
+            return False, "Имя структуры отображения пустое"
+
+        view_path = self.view_structs_dir / f"{struct_name}.json"
+        if view_path.exists():
+            return False, f"Файл отображения {struct_name}.json уже существует!"
+
+        view_template = {
+            "//_COMMENT_//": "ОПИСАНИЕ ВИЗУАЛЬНОГО ОТОБРАЖЕНИЯ (папка ViewStructures/). Определяет TopBar и карточки Cards.",
+            "//_VIEW_GUIDE_//": [
+                "1. 'Target_Structure': имя файла из папки 'Structures/' без '.json'.",
+                "2. 'TopBar': список плашек наверху {'source': '<имя_поля_или_id>', 'label': '<подпись>'}.",
+                "3. 'Cards': массив карточек ('label', 'show_mode': 'always' | 'on_data', 'items').",
+                "   В 'items': {'field': 'Temp', 'label': '...'}, {'bitfields_of': 'Status_Word', 'exclude': [...]}, {'block': 'sw_payload', 'exclude': [...]}."
+            ],
+            "Target_Structure": "Struct1",
+            "TopBar": [
+                {"source": "disc_packet_type", "label": "Тип пакета"},
+                {"source": "VarDataFlag", "label": "Метод расшифровки"}
+            ],
+            "Cards": [
+                {
+                    "label": "Основные параметры",
+                    "show_mode": "always",
+                    "items": [
+                        {"field": "Temp", "label": "Температура (°C)"},
+                        {"block": "sw_payload", "exclude": ["PadBits"]},
+                        {"field": "Packet_Counter", "label": "Счетчик пакетов"}
+                    ]
+                },
+                {
+                    "label": "Статусы прибора",
+                    "show_mode": "on_data",
+                    "items": [
+                        {"bitfields_of": "Status_Word", "exclude": ["Reserve_Bits"]}
+                    ]
+                }
+            ]
+        }
+
+        try:
+            with open(view_path, "w", encoding="utf-8") as f:
+                json.dump(view_template, f, ensure_ascii=False, indent=2)
+            self._reveal_file_in_explorer(view_path)
+            return True, str(view_path)
+        except Exception as e:
+            return False, str(e)
+
+    def delete_binary_structures(self, names: list[str]) -> bool:
+        """Удаляет выбранные JSON-файлы бинарных структур из папки Structures/."""
+        if not names or not self.structures_dir.exists():
+            return False
+        deleted_any = False
+        for name in names:
+            file_path = self.structures_dir / f"{name}.json"
+            if file_path.exists():
+                try:
+                    file_path.unlink()
+                    deleted_any = True
+                except Exception as e:
+                    print(f"[CmdViewManager] Ошибка удаления {file_path.name}: {e}")
+        return deleted_any
+
+    def delete_view_structures(self, names: list[str]) -> bool:
+        """Удаляет выбранные JSON-файлы визуальных отображений из папки ViewStructures/."""
+        if not names or not self.view_structs_dir.exists():
+            return False
+        deleted_any = False
+        for name in names:
+            file_path = self.view_structs_dir / f"{name}.json"
+            if file_path.exists():
+                try:
+                    file_path.unlink()
+                    deleted_any = True
+                except Exception as e:
+                    print(f"[CmdViewManager] Ошибка удаления {file_path.name}: {e}")
+        return deleted_any

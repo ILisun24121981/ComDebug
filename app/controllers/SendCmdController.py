@@ -1,7 +1,8 @@
+# === ФАЙЛ: app/controllers/SendCmdController.py (ЧАСТЬ 1 ИЗ 3) ===
 from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtWidgets import QDialog
 from app.views.HexPayloadDialog import HexPayloadDialog
-from app.views.ManageCmdPatternsView import ManageCmdPatternsView
+from app.views.ManageItemsDialog import ManageItemsDialog
 from app.controllers.ManageCmdPatternsController import ManageCmdPatternsController
 from app.models.CmdPatternsManager import CmdPatternsManager
 
@@ -9,7 +10,6 @@ from app.models.CmdPatternsManager import CmdPatternsManager
 class SendCmdController(QObject):
     """
     Контроллер ручной отправки и интеллектуального переключения шаблонов (MVC).
-    ИСПРАВЛЕНО: Интегрирован вызов переименованной подсистемы управления командами.
     """
     save_pattern_requested = pyqtSignal(int, bytes)
 
@@ -57,7 +57,7 @@ class SendCmdController(QObject):
             self.view.pattern_selected.disconnect(self.handle_pattern_selection)
         except TypeError:
             pass
-
+# === ФАЙЛ: app/controllers/SendCmdController.py (ЧАСТЬ 2 ИЗ 3) ===
     def configure_for_protocol(self, protocol_name: str):
         self.active_protocol = protocol_name
 
@@ -96,12 +96,16 @@ class SendCmdController(QObject):
             self.view.blockSignals(False)
             self._connect_view_signals()
 
-    # ИСПРАВЛЕНО: Обновлено создание экземпляров под переименованные классы MVC
     def open_manage_patterns_dialog(self):
-        """Запускает переименованное окно ManageCmdPatternsView и обновляет пульт."""
         pattern_names = self.patterns_manager.load_patterns_names(self.active_protocol)
 
-        dialog = ManageCmdPatternsView(pattern_names, parent=self.view)
+        dialog = ManageItemsDialog(
+            pattern_names,
+            title="Редактирование сохраненных команд",
+            empty_text="Нет сохраненных шаблонов",
+            single_file_path=self.patterns_manager._get_file_path(self.active_protocol),
+            parent=self.view
+        )
         controller = ManageCmdPatternsController(dialog, self.patterns_manager, self.active_protocol)
 
         if dialog.exec() == QDialog.DialogCode.Accepted:
@@ -124,7 +128,7 @@ class SendCmdController(QObject):
             self.current_payload_hex = ""
             self.current_payload_bytes = b""
             self.view.update_payload_status(0)
-
+# === ФАЙЛ: app/controllers/SendCmdController.py (ЧАСТЬ 3 ИЗ 3 — КОНЕЦ ФАЙЛА) ===
     def handle_pattern_selection(self, pattern_name: str):
         if not pattern_name:
             self.view.set_info_cmd_text("—")
@@ -173,13 +177,9 @@ class SendCmdController(QObject):
                 self.view.show_error("Ошибка формата", "Неверный формат HEX-данных.")
 
     def process_manual_send(self):
-        print("\n[TRACE-SendCmd] >>> Клик по кнопке 'Отправить'", flush=True)
-        print(f"[TRACE-SendCmd] Режим is_saved_mode_active = {self.is_saved_mode_active}", flush=True)
-
         addrs = self.view.get_addresses_values()
         dst_str = addrs["dst"].strip().upper()
         src_str = addrs["src"].strip().upper()
-        print(f"[TRACE-SendCmd] Адреса из полей: dst='{dst_str}', src='{src_str}'", flush=True)
 
         try:
             dst_addr = int(dst_str, 16)
@@ -203,25 +203,11 @@ class SendCmdController(QObject):
                 self.patterns_manager.save_service_addresses(self.active_protocol, dst_str, src_str)
                 self.loaded_service_addrs = {"dst": dst_str, "src": src_str}
 
-        print(
-            f"[TRACE-SendCmd] Подготовка к отправке: current_cmd_code={self.current_cmd_code!r} "
-            f"(type={type(self.current_cmd_code)}), payload={self.current_payload_bytes!r} "
-            f"(type={type(self.current_payload_bytes)})",
-            flush=True
-        )
-
         final_cmd = int(self.current_cmd_code)
-
         if self.on_command_ready_to_dispatch:
-            print("[TRACE-SendCmd] Вызов колбэка on_command_ready_to_dispatch...", flush=True)
             self.on_command_ready_to_dispatch(dst_addr, src_addr, final_cmd, self.current_payload_bytes)
-            print("[TRACE-SendCmd] <<< Колбэк on_command_ready_to_dispatch успешно завершен", flush=True)
 
     def sync_patterns_after_save(self, protocol_name: str, saved_pattern_name: str = ""):
-        """
-        Обновляет выпадающий список шаблонов после сохранения, переключает пульт
-        в режим «Сохраненная» и устанавливает активным только что сохраненный шаблон.
-        """
         self.active_protocol = protocol_name
         pattern_names = self.patterns_manager.load_patterns_names(protocol_name)
 
@@ -244,9 +230,9 @@ class SendCmdController(QObject):
         self.view.blockSignals(False)
         self._connect_view_signals()
 
-        # Подгружаем в интерфейс и внутренние поля контроллера данные выбранного шаблона
         if pattern_names:
             self.handle_pattern_selection(self.view.pattern_combobox.currentText())
+
     def process_manual_save_click(self):
         if not self.is_saved_mode_active:
             cmd_str = self.view.get_cmd_value()

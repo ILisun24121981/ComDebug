@@ -1,11 +1,12 @@
 # === ФАЙЛ: app/controllers/ManageAutoPollingPatternsController.py (ЦЕЛИКОМ) ===
 from PyQt6.QtWidgets import QMessageBox
+from app.views.ManageItemsDialog import ManageItemsDialog
 
 
 class ManageAutoPollingPatternsController:
-    """Контроллер модального диалога удаления конфигураций автоопроса (MVC)."""
+    """Контроллер модального диалога удаления конфигураций автоопроса и отображения (MVC)."""
 
-    def __init__(self, view, manager, protocol_name):
+    def __init__(self, view: ManageItemsDialog, manager, protocol_name: str):
         self.view = view
         self.manager = manager
         self.protocol_name = protocol_name
@@ -13,7 +14,7 @@ class ManageAutoPollingPatternsController:
         self.view.delete_button.clicked.connect(self.handle_delete_action)
 
     def handle_delete_action(self):
-        selected_names = self.view.get_selected_patterns()
+        selected_names = self.view.get_selected_items()
 
         if not selected_names:
             QMessageBox.warning(

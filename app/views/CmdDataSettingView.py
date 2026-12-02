@@ -1,27 +1,30 @@
-# === ФАЙЛ: app/views/CmdDataSettingView.py (ЧАСТЬ 1 ИЗ 2 С КНОПКОЙ СОЗДАНИЯ) ===
+# === ФАЙЛ: app/views/CmdDataSettingView.py (ЧАСТЬ 1 ИЗ 5) ===
 from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QInputDialog,
-    QTableWidget, QTableWidgetItem, QPushButton, QHeaderView, QMessageBox
+    QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QComboBox,
+    QInputDialog, QTableWidget, QTableWidgetItem, QPushButton, QHeaderView, QMessageBox
 )
 from PyQt6.QtCore import Qt
 from app.models.CmdViewManager import CmdViewManager
+from app.views.ManageItemsDialog import ManageItemsDialog
 
 
 class CmdDataSettingView(QDialog):
     """
     Модальное окно конфигурации распределения структур отображения (PyQt6 View).
-    Дополнен функционалом динамического создания шаблонов JSON на жестком диске.
+    Поддерживает создание и удаление файлов бинарных структур (Structures/)
+    и визуальных отображений (ViewStructures/).
     """
 
     def __init__(self, saved_commands: list[str], available_structures: dict, current_config: dict, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Настройка структур отображения данных")
-        self.setFixedSize(620, 420)
+        self.setFixedSize(640, 440)
         self.setModal(True)
 
-        self.available_structures = available_structures
-        self.final_configuration = {}
         self.cmd_view_manager = CmdViewManager()
+        self.available_views = available_structures
+        self.available_binary_structs = self.cmd_view_manager.load_available_binary_structures()
+        self.final_configuration = {}
         self.saved_commands = saved_commands
         self.current_config = current_config
 
@@ -29,11 +32,11 @@ class CmdDataSettingView(QDialog):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(10)
 
-        layout.addWidget(QLabel("<b>Задайте соответствие ответов команд бинарным структурам View:</b>"))
+        layout.addWidget(QLabel("<b>Задайте соответствие ответов команд визуальным структурам View:</b>"))
 
         self.table = QTableWidget()
         self.table.setColumnCount(3)
-        self.table.setHorizontalHeaderLabels(["Сохраненная команда", "Выбранная структура View", "Размер кадра (Байт)"])
+        self.table.setHorizontalHeaderLabels(["Сохраненная команда", "Отображение (ViewStructures)", "Бинарная структура"])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
@@ -41,35 +44,52 @@ class CmdDataSettingView(QDialog):
         layout.addWidget(self.table)
 
         self._populate_table_data(saved_commands, current_config)
-
-        # Нижний ряд кнопок управления
+# === ФАЙЛ: app/views/CmdDataSettingView.py (ЧАСТЬ 2 ИЗ 5) ===
         buttons_layout = QHBoxLayout()
 
-        # ВНЕДРЕНИЕ: Левая кнопка создания новой структуры отображения КНБК
-        self.btn_create_struct = QPushButton("Создать структуру отображения")
-        self.btn_create_struct.setHeight = 24
-        self.btn_create_struct.setStyleSheet("font-weight: normal; color: #1D6477;")
-        self.btn_create_struct.clicked.connect(self._handle_create_structure_clicked)
-        buttons_layout.addWidget(self.btn_create_struct)
+        files_grid = QGridLayout()
+        files_grid.setSpacing(6)
 
+        self.btn_create_data_struct = QPushButton("Создать структуру данных")
+        self.btn_create_data_struct.setStyleSheet("font-weight: bold; color: #1D6477; padding: 4px 10px;")
+        self.btn_create_data_struct.clicked.connect(self._handle_create_binary_structure_clicked)
+        files_grid.addWidget(self.btn_create_data_struct, 0, 0)
+
+        self.btn_edit_data_struct = QPushButton("Редактировать")
+        self.btn_edit_data_struct.setFixedWidth(105)
+        self.btn_edit_data_struct.setStyleSheet("padding: 4px 8px;")
+        self.btn_edit_data_struct.clicked.connect(self._handle_edit_binary_structures_clicked)
+        files_grid.addWidget(self.btn_edit_data_struct, 0, 1)
+
+        self.btn_create_struct = QPushButton("Создать структуру отображения")
+        self.btn_create_struct.setStyleSheet("font-weight: normal; color: #1D6477; padding: 4px 10px;")
+        self.btn_create_struct.clicked.connect(self._handle_create_structure_clicked)
+        files_grid.addWidget(self.btn_create_struct, 1, 0)
+
+        self.btn_edit_struct = QPushButton("Редактировать")
+        self.btn_edit_struct.setFixedWidth(105)
+        self.btn_edit_struct.setStyleSheet("padding: 4px 8px;")
+        self.btn_edit_struct.clicked.connect(self._handle_edit_view_structures_clicked)
+        files_grid.addWidget(self.btn_edit_struct, 1, 1)
+
+        buttons_layout.addLayout(files_grid)
         buttons_layout.addStretch()
 
         self.btn_cancel = QPushButton("Отменить")
         self.btn_cancel.setFixedWidth(90)
         self.btn_cancel.clicked.connect(self.reject)
-        buttons_layout.addWidget(self.btn_cancel)
+        buttons_layout.addWidget(self.btn_cancel, alignment=Qt.AlignmentFlag.AlignBottom)
 
         self.btn_save = QPushButton("Сохранить")
         self.btn_save.setFixedWidth(90)
         self.btn_save.setStyleSheet(
-            "font-weight: bold; background-color: #1D6477; color: white; border: 1px solid #144E5B; border-radius: 2px;")
+            "font-weight: bold; background-color: #1D6477; color: white; border: 1px solid #144E5B; border-radius: 2px;"
+        )
         self.btn_save.clicked.connect(self._handle_save_clicked)
-        buttons_layout.addWidget(self.btn_save)
+        buttons_layout.addWidget(self.btn_save, alignment=Qt.AlignmentFlag.AlignBottom)
 
         layout.addLayout(buttons_layout)
-
-    # === ФАЙЛ: app/views/CmdDataSettingView.py (ЧАСТЬ 2 ИЗ 2 С КНОПКОЙ СОЗДАНИЯ) ===
-
+# === ФАЙЛ: app/views/CmdDataSettingView.py (ЧАСТЬ 3 ИЗ 5) ===
     def _populate_table_data(self, saved_commands: list[str], current_config: dict):
         self.table.setRowCount(len(saved_commands))
         active_mappings = current_config.get("mappings", {})
@@ -79,80 +99,179 @@ class CmdDataSettingView(QDialog):
             cmd_item.setFlags(cmd_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(row, 0, cmd_item)
 
-            struct_combo = QComboBox()
-            struct_combo.addItem("— Нет —", None)
+            view_combo = QComboBox()
+            view_combo.addItem("— Нет —", None)
 
-            active_struct_id = active_mappings.get(cmd_name)
+            active_view_id = active_mappings.get(cmd_name)
 
-            for struct_id, meta in self.available_structures.items():
-                struct_combo.addItem(f"{struct_id} ({meta['size']} B)", struct_id)
-                if struct_id == active_struct_id:
-                    struct_combo.setCurrentIndex(struct_combo.count() - 1)
+            for view_id in sorted(self.available_views.keys()):
+                view_combo.addItem(view_id, view_id)
+                if view_id == active_view_id:
+                    view_combo.setCurrentIndex(view_combo.count() - 1)
 
-            struct_combo.currentIndexChanged.connect(lambda _, r=row: self._update_row_size_display(r))
-            self.table.setCellWidget(row, 1, struct_combo)
+            view_combo.currentIndexChanged.connect(lambda _, r=row: self._update_row_target_display(r))
+            self.table.setCellWidget(row, 1, view_combo)
 
-            size_item = QTableWidgetItem("—")
-            size_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            size_item.setFlags(size_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-            self.table.setItem(row, 2, size_item)
+            target_item = QTableWidgetItem("—")
+            target_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            target_item.setFlags(target_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            self.table.setItem(row, 2, target_item)
 
-            self._update_row_size_display(row)
+            self._update_row_target_display(row)
 
-    def _update_row_size_display(self, row: int):
+    def _update_row_target_display(self, row: int):
         combo = self.table.cellWidget(row, 1)
-        size_item = self.table.item(row, 2)
-        if combo and size_item:
-            struct_id = combo.currentData()
-            if struct_id and struct_id in self.available_structures:
-                size_item.setText(str(self.available_structures[struct_id]["size"]))
+        target_item = self.table.item(row, 2)
+        if combo and target_item:
+            view_id = combo.currentData()
+            if view_id and view_id in self.available_views:
+                target_struct = self.available_views[view_id].get("target_structure", view_id)
+                bin_meta = self.available_binary_structs.get(target_struct)
+                if bin_meta:
+                    size_txt = "Dynamic" if bin_meta.get("type") == "dynamic" else f"{bin_meta.get('size', 0)} B"
+                    target_item.setText(f"{target_struct} ({size_txt})")
+                else:
+                    target_item.setText(f"{target_struct} (не найден)")
             else:
-                size_item.setText("—")
+                target_item.setText("—")
 
-    def _handle_create_structure_clicked(self):
-        """Обработчик нажатия кнопки 'Создать структуру отображения'."""
-        # Вычисляем следующее дефолтное имя TempX на основе парсинга файлов
-        default_name = self.cmd_view_manager.generate_next_struct_default_name()
+    def _collect_current_ui_mappings(self) -> dict:
+        mappings_result = {}
+        for row in range(self.table.rowCount()):
+            cmd_name = self.table.item(row, 0).text()
+            combo = self.table.cellWidget(row, 1)
+            view_id = combo.currentData() if combo else None
+            if view_id:
+                mappings_result[cmd_name] = view_id
+        return {"mappings": mappings_result}
+# === ФАЙЛ: app/views/CmdDataSettingView.py (ЧАСТЬ 4 ИЗ 5) ===
+    def _handle_create_binary_structure_clicked(self):
+        """Обработчик нажатия кнопки 'Создать структуру данных' (папка Structures/)."""
+        default_name = self.cmd_view_manager.generate_next_binary_struct_default_name()
 
-        # Вызываем встроенный диалог ввода текста Qt
         text, ok = QInputDialog.getText(
-            self, "Создание структуры",
-            "Введите название файла структуры отображения:",
+            self,
+            "Создание структуры данных (Structures/)",
+            "Введите название файла бинарной структуры (без .json):",
             text=default_name
         )
 
         if ok and text.strip():
             struct_clean_name = text.strip()
-            success, message = self.cmd_view_manager.create_empty_structure_template(struct_clean_name)
+            success, message = self.cmd_view_manager.create_binary_structure_template(struct_clean_name)
 
             if success:
                 QMessageBox.information(
-                    self, "Успех",
-                    f"Файл заготовки '{struct_clean_name}.json' успешно создан!\n\n"
-                    "Заполните структуру данными в формате, указанном в примере, "
-                    "в открывшемся окне проводника."
+                    self,
+                    "Успех",
+                    f"Файл бинарной структуры '{struct_clean_name}.json' успешно создан в папке Structures/!\n\n"
+                    "Заполните описание пакета согласно инструкции в начале файла."
                 )
-                # Перечитываем доступные файлы и обновляем таблицу, чтобы новый файл сразу отобразился в ComboBox
-                self.available_structures = self.cmd_view_manager.load_available_view_structures()
-                self._populate_table_data(self.saved_commands, self.current_config)
+                self.available_binary_structs = self.cmd_view_manager.load_available_binary_structures()
+                current_ui_cfg = self._collect_current_ui_mappings()
+                self._populate_table_data(self.saved_commands, current_ui_cfg)
             else:
-                QMessageBox.critical(self, "Ошибка создания", f"Не удалось создать файл шаблона.\nДетали: {message}")
+                QMessageBox.critical(self, "Ошибка создания", f"Не удалось создать файл структуры данных.\nДетали: {message}")
+
+    def _handle_edit_binary_structures_clicked(self):
+        """Открывает модальное окно удаления файлов из папки Structures/."""
+        self.available_binary_structs = self.cmd_view_manager.load_available_binary_structures()
+        names = sorted(self.available_binary_structs.keys())
+
+        dialog = ManageItemsDialog(
+            names,
+            title="Редактирование структур данных (Structures/)",
+            empty_text="Нет сохраненных структур данных",
+            files_dir=self.cmd_view_manager.structures_dir,
+            parent=self
+        )
+
+        def on_delete():
+            selected = dialog.get_selected_items()
+            if not selected:
+                QMessageBox.warning(dialog, "Внимание", "Выберите хотя бы одну структуру для удаления.")
+                return
+            reply = QMessageBox.question(
+                dialog,
+                "Подтверждение удаления",
+                f"Удалить выбранные файлы структур данных ({len(selected)} шт.) с диска?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+            )
+            if reply == QMessageBox.StandardButton.Yes:
+                self.cmd_view_manager.delete_binary_structures(selected)
+                self.available_binary_structs = self.cmd_view_manager.load_available_binary_structures()
+                current_ui_cfg = self._collect_current_ui_mappings()
+                self._populate_table_data(self.saved_commands, current_ui_cfg)
+                dialog.accept()
+
+        dialog.delete_button.clicked.connect(on_delete)
+        dialog.exec()
+# === ФАЙЛ: app/views/CmdDataSettingView.py (ЧАСТЬ 5 ИЗ 5 — КОНЕЦ ФАЙЛА) ===
+    def _handle_create_structure_clicked(self):
+        """Обработчик нажатия кнопки 'Создать структуру отображения' (папка ViewStructures/)."""
+        default_name = self.cmd_view_manager.generate_next_struct_default_name()
+
+        text, ok = QInputDialog.getText(
+            self,
+            "Создание структуры отображения (ViewStructures/)",
+            "Введите название файла структуры отображения (без .json):",
+            text=default_name
+        )
+
+        if ok and text.strip():
+            view_clean_name = text.strip()
+            success, message = self.cmd_view_manager.create_empty_structure_template(view_clean_name)
+
+            if success:
+                QMessageBox.information(
+                    self,
+                    "Успех",
+                    f"Файл отображения '{view_clean_name}.json' успешно создан в папке ViewStructures/!\n\n"
+                    "Укажите в нем Target_Structure, TopBar и Cards согласно инструкции в начале файла."
+                )
+                self.available_views = self.cmd_view_manager.load_available_view_structures()
+                current_ui_cfg = self._collect_current_ui_mappings()
+                self._populate_table_data(self.saved_commands, current_ui_cfg)
+            else:
+                QMessageBox.critical(self, "Ошибка создания", f"Не удалось создать файл отображения.\nДетали: {message}")
+
+    def _handle_edit_view_structures_clicked(self):
+        """Открывает модальное окно удаления файлов из папки ViewStructures/."""
+        self.available_views = self.cmd_view_manager.load_available_view_structures()
+        names = sorted(self.available_views.keys())
+
+        dialog = ManageItemsDialog(
+            names,
+            title="Редактирование структур отображения (ViewStructures/)",
+            empty_text="Нет сохраненных структур отображения",
+            files_dir=self.cmd_view_manager.view_structs_dir,
+            parent=self
+        )
+
+        def on_delete():
+            selected = dialog.get_selected_items()
+            if not selected:
+                QMessageBox.warning(dialog, "Внимание", "Выберите хотя бы одну структуру для удаления.")
+                return
+            reply = QMessageBox.question(
+                dialog,
+                "Подтверждение удаления",
+                f"Удалить выбранные файлы структур отображения ({len(selected)} шт.) с диска?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+            )
+            if reply == QMessageBox.StandardButton.Yes:
+                self.cmd_view_manager.delete_view_structures(selected)
+                self.available_views = self.cmd_view_manager.load_available_view_structures()
+                current_ui_cfg = self._collect_current_ui_mappings()
+                self._populate_table_data(self.saved_commands, current_ui_cfg)
+                dialog.accept()
+
+        dialog.delete_button.clicked.connect(on_delete)
+        dialog.exec()
 
     def _handle_save_clicked(self):
         """Событие: Сохранение пачки маппингов."""
-        mappings_result = {}
-
-        for row in range(self.table.rowCount()):
-            cmd_name = self.table.item(row, 0).text()
-            combo = self.table.cellWidget(row, 1)
-            struct_id = combo.currentData() if combo else None
-
-            if struct_id:
-                mappings_result[cmd_name] = struct_id
-
-        self.final_configuration = {
-            "mappings": mappings_result
-        }
+        self.final_configuration = self._collect_current_ui_mappings()
         self.accept()
 
     def get_user_configuration(self) -> dict:

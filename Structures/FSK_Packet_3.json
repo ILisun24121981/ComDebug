@@ -1,0 +1,27 @@
+{
+  "//_COMMENT_//": "Пакет навигационных и магнитометрических параметров (8 байт)",
+  "Structure_Name": "FSK_Packet_3",
+  "Total_Size_Bytes": 8,
+  "Fields": [
+    {
+      "name": "Azm_Cur",
+      "type": "uint16_t",
+      "description": "Текущий Азимут [0.1°/lsb] (0...3600)"
+    },
+    {
+      "name": "G_total",
+      "type": "uint16_t",
+      "description": "Текущее измеренное значение G [0.1 mG/lsb] (0...15000)"
+    },
+    {
+      "name": "Gx",
+      "type": "int16_t",
+      "description": "Текущие показания акселерометра вдоль оси прибора [0.1 mG/lsb] (-15000...15000)"
+    },
+    {
+      "name": "B_total",
+      "type": "uint16_t",
+      "description": "Текущее измеренное значение магнитного поля [10 nT/lsb] (0...8000)"
+    }
+  ]
+}

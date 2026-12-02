@@ -1,0 +1,27 @@
+{
+  "//_COMMENT_//": "Пакет технологических параметров N2 (6 байт)",
+  "Structure_Name": "FSK_Packet_1",
+  "Total_Size_Bytes": 6,
+  "Fields": [
+    {
+      "name": "Inc_Dem",
+      "type": "uint16_t",
+      "description": "Целевой Инклинейшн [0.1°/lsb] = зенитный угол (0...1800)"
+    },
+    {
+      "name": "Azm_Dem",
+      "type": "uint16_t",
+      "description": "Целевой Азимут [0.1°/lsb] (0...3600)"
+    },
+    {
+      "name": "TF_Dem",
+      "type": "uint8_t",
+      "description": "Целевой Тулфейс [2°/lsb] = визир (0...180)"
+    },
+    {
+      "name": "Stearing_ratio",
+      "type": "uint8_t",
+      "description": "Интенсивность достижения целевых параметров [%] (0...100)"
+    }
+  ]
+}
