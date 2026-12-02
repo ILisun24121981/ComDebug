@@ -6,15 +6,16 @@ class HistoryModel:
     """
     Модель хранения истории параметров телеметрии (MVC Model).
     - persistent=True (накопительные карточки): возвращает последние реальные замеры параметра.
-    - persistent=False (обычные карточки): синхронизирует столбцы по кадрам конкретной карточки;
-      если в кадре карточки сработала другая ветка дискриминатора, возвращает None ('—').
+    - persistent=False (обычные карточки): синхронизирует столбцы по кадрам конкретной карточки
+      и ветки блока (branch_key); если в рамках ветки сработал внутренний дискриминатор,
+      для отсутствующего поля возвращает None ('—').
     """
 
     def __init__(self, max_depth: int = 20):
         self.max_depth = max(1, int(max_depth))
         self._param_history: dict[str, dict[str, deque]] = {}
-        self._card_seq: dict[tuple[str, int], int] = {}
-        self._card_frame_history: dict[tuple[str, int], dict[str, deque]] = {}
+        self._card_seq: dict[tuple[str, int, tuple], int] = {}
+        self._card_frame_history: dict[tuple[str, int, tuple], dict[str, deque]] = {}
 
     def set_max_depth(self, new_max_depth: int):
         new_max = max(1, int(new_max_depth))
@@ -53,9 +54,15 @@ class HistoryModel:
                     p_bucket.setdefault(bf_name, deque(maxlen=self.max_depth)).appendleft(val)
                     recorded.add(bf_name)
 
-    def record_card_frame(self, view_name: str, card_idx: int, values_by_param: dict):
-        """Фиксирует кадр конкретной карточки (вызывается только когда в пакете пришли её данные)."""
-        key = (view_name, card_idx)
+    def record_card_frame(
+        self,
+        view_name: str,
+        card_idx: int,
+        values_by_param: dict,
+        branch_key: tuple = ("default",)
+    ):
+        """Фиксирует кадр карточки в рамках её текущей ветки (branch_key)."""
+        key = (view_name, card_idx, branch_key)
         seq = self._card_seq.get(key, 0) + 1
         self._card_seq[key] = seq
 
@@ -64,7 +71,15 @@ class HistoryModel:
             if val is not None:
                 c_bucket.setdefault(param_name, deque(maxlen=self.max_depth)).appendleft((seq, val))
 
-    def get_history(self, view_name: str, param_name: str, depth: int, persistent: bool = False, card_idx: int = 0) -> list:
+    def get_history(
+        self,
+        view_name: str,
+        param_name: str,
+        depth: int,
+        persistent: bool = False,
+        card_idx: int = 0,
+        branch_key: tuple = ("default",)
+    ) -> list:
         if depth <= 0 or not view_name or not param_name:
             return []
 
@@ -72,7 +87,7 @@ class HistoryModel:
             buf = self._param_history.get(view_name, {}).get(param_name)
             return list(buf)[:depth] if buf else []
 
-        key = (view_name, card_idx)
+        key = (view_name, card_idx, branch_key)
         latest_seq = self._card_seq.get(key, 0)
         if latest_seq == 0:
             return []
