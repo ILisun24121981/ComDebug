@@ -1,23 +1,89 @@
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 1 ИЗ 5) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 1 ИЗ 11) ===
 from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QGridLayout,
-    QLabel, QLineEdit, QScrollArea, QWidget, QFrame, QRadioButton, QButtonGroup, QPushButton
+    QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QMenu, QWidgetAction,
+    QLabel, QLineEdit, QScrollArea, QWidget, QFrame, QPushButton, QRadioButton, QButtonGroup, QSizePolicy
 )
-from PyQt6.QtGui import QFont, QFontMetrics
-from PyQt6.QtCore import Qt, pyqtSlot
+from PyQt6.QtGui import QFont, QFontMetrics, QPainter
+from PyQt6.QtCore import Qt, pyqtSlot, pyqtSignal, QSize
 
 
+class VerticalLabel(QLabel):
+    """Вертикальная кликабельная метка для отображения названия свёрнутой карточки."""
+    clicked = pyqtSignal()
+
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(text, parent)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def sizeHint(self) -> QSize:
+        s = super().sizeHint()
+        return QSize(s.height(), s.width())
+
+    def minimumSizeHint(self) -> QSize:
+        s = super().minimumSizeHint()
+        return QSize(min(24, s.height()), s.width())
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(self.palette().color(self.foregroundRole()))
+        painter.setFont(self.font())
+        painter.translate(0, self.height())
+        painter.rotate(-90)
+        painter.drawText(0, 0, self.height(), self.width(), Qt.AlignmentFlag.AlignCenter, self.text())
+        painter.end()
+
+
+class CardResizeGrip(QWidget):
+    """Правая граница карточки для ручного изменения ширины карточки и столбцов мышью."""
+    resized = pyqtSignal(int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedWidth(5)
+        self.setCursor(Qt.CursorShape.SizeHorCursor)
+        self.setToolTip("Потяните влево/вправо для изменения ширины карточки и столбцов")
+        self._dragging = False
+        self._start_x = 0
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._dragging = True
+            self._start_x = event.globalPosition().toPoint().x()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._dragging:
+            curr_x = event.globalPosition().toPoint().x()
+            delta = curr_x - self._start_x
+            if delta != 0:
+                self._start_x = curr_x
+                self.resized.emit(delta)
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._dragging = False
+        super().mouseReleaseEvent(event)
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 11) ===
 class StructuresDisplayView(QDialog):
     """
     Визуальный монитор декомпозиции данных (MVC View).
-    Поддерживает 'visible', 'keep_rows', 'history_depth' (кнопки [-]/[+]),
-    формат вывода (Dec/Hex/Bin) и автоподбор ширины столбцов без изменения размера окна.
+    Поддерживает 'visible', 'collapsed', 'keep_rows', меню настроек '⋮' (формат, глубина истории,
+    сброс ширины), ручное растягивание карточки мышью и стабилизацию ширины без скачков.
     """
 
-    MIN_CARD_WIDTH = 275
+    MIN_CARD_WIDTH = 220
+    COLLAPSED_CARD_WIDTH = 36
     MIN_LABEL_WIDTH = 85
     MIN_VAL_WIDTH = 60
-    CARD_MARGINS_WIDTH = 20
+    CARD_MARGINS_WIDTH = 22
     GRID_SPACING = 4
 
     def __init__(self, active_mappings: dict, view_definitions: dict, is_unsaved: bool = False, parent=None):
@@ -73,16 +139,16 @@ class StructuresDisplayView(QDialog):
         for view_name, cards_list in self.cards_registry.items():
             for card_ui in cards_list:
                 self._render_card_values(view_name, card_ui)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 5) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 11) ===
     def _create_card_frame(
         self,
         title_text: str,
-        initial_depth: int,
-        on_format_changed,
-        on_depth_changed
-    ) -> tuple[QFrame, QLabel, QGridLayout]:
+        on_collapse_toggled,
+        on_menu_requested,
+        on_manual_resized
+    ) -> tuple[QFrame, QLabel, QGridLayout, dict]:
         frame = QFrame()
-        frame.setFixedWidth(self.MIN_CARD_WIDTH)
+        frame.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
         frame.setStyleSheet("""
             QFrame { border: 1px solid #999999; border-radius: 4px; background-color: #FAFAFA; }
             QLabel { border: none; font-weight: bold; color: #444444; font-size: 11px; }
@@ -90,93 +156,57 @@ class StructuresDisplayView(QDialog):
                 border: 1px solid #CCCCCC; border-radius: 1px; background-color: #FFFFFF;
                 color: #0000FF; font-family: monospace; font-size: 11px; height: 18px; padding-left: 2px;
             }
-            QRadioButton { background: transparent; color: #000000; font-size: 11px; font-weight: normal; }
-            QRadioButton::indicator { width: 12px; height: 12px; border: 1px solid #777777; border-radius: 7px; background-color: #FFFFFF; }
-            QRadioButton::indicator:checked { border: 2px solid #1D6477; background-color: #E6F2F7; width: 8px; height: 8px; padding: 2px; border-radius: 7px; }
         """)
 
-        frame_layout = QVBoxLayout(frame)
-        frame_layout.setContentsMargins(8, 8, 8, 8)
+        outer_layout = QHBoxLayout(frame)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        outer_layout.setSpacing(0)
+
+        btn_style = (
+            "QPushButton { border: 1px solid #B0C4CE; border-radius: 2px; background-color: #E6F2F7; "
+            "color: #1D6477; font-weight: bold; font-size: 11px; padding: 0px; }"
+            "QPushButton:hover { background-color: #D0E6EE; border-color: #1D6477; }"
+        )
+
+        # === 1. КОНТЕЙНЕР РАЗВЁРНУТОЙ КАРТОЧКИ ===
+        expanded_widget = QWidget()
+        expanded_widget.setStyleSheet("border: none; background: transparent;")
+        frame_layout = QVBoxLayout(expanded_widget)
+        frame_layout.setContentsMargins(4, 6, 4, 6)
         frame_layout.setSpacing(4)
 
+        header_widget = QWidget()
+        header_widget.setStyleSheet("border: none; background: transparent;")
+        header_layout = QHBoxLayout(header_widget)
+        header_layout.setContentsMargins(0, 0, 0, 0)
+        header_layout.setSpacing(4)
+
+        btn_collapse = QPushButton("◀")
+        btn_collapse.setFixedSize(22, 22)
+        btn_collapse.setToolTip("Свернуть карточку")
+        btn_collapse.setStyleSheet(btn_style)
+        header_layout.addWidget(btn_collapse)
+
         title_lbl = QLabel(title_text)
-        title_lbl.setStyleSheet("color: #1D6477; font-size: 12px; font-weight: bold; padding-bottom: 2px;")
+        title_lbl.setStyleSheet("color: #1D6477; font-size: 12px; font-weight: bold;")
         title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title_lbl.setWordWrap(True)
-        frame_layout.addWidget(title_lbl)
+        header_layout.addWidget(title_lbl, stretch=1)
 
-        controls_widget = QWidget()
-        controls_widget.setStyleSheet("border: none; background: transparent;")
-        controls_layout = QHBoxLayout(controls_widget)
-        controls_layout.setContentsMargins(0, 0, 0, 2)
-        controls_layout.setSpacing(6)
-
-        rb_dec = QRadioButton("Dec")
-        rb_hex = QRadioButton("Hex")
-        rb_bin = QRadioButton("Bin")
-        rb_dec.setChecked(True)
-
-        bg = QButtonGroup(frame)
-        bg.addButton(rb_dec)
-        bg.addButton(rb_hex)
-        bg.addButton(rb_bin)
-
-        rb_dec.toggled.connect(lambda ch: on_format_changed("dec") if ch else None)
-        rb_hex.toggled.connect(lambda ch: on_format_changed("hex") if ch else None)
-        rb_bin.toggled.connect(lambda ch: on_format_changed("bin") if ch else None)
-
-        controls_layout.addWidget(rb_dec)
-        controls_layout.addWidget(rb_hex)
-        controls_layout.addWidget(rb_bin)
-        controls_layout.addStretch()
-
-        lbl_hist = QLabel("История:")
-        lbl_hist.setStyleSheet("color: #333333; font-weight: normal; font-size: 11px;")
-        controls_layout.addWidget(lbl_hist)
-
-        current_depth_val = [max(1, min(20, int(initial_depth)))]
-        btn_style = (
-            "QPushButton { border: 1px solid #999999; border-radius: 2px; background-color: #EAEAEA; "
-            "color: #222222; font-weight: bold; font-size: 12px; padding: 0px; }"
-            "QPushButton:hover { background-color: #D8E8EE; border-color: #1D6477; }"
-            "QPushButton:pressed { background-color: #C5DCE4; }"
+        btn_menu = QPushButton("⋮")
+        btn_menu.setFixedSize(22, 22)
+        btn_menu.setToolTip("Настройки отображения карточки")
+        btn_menu.setStyleSheet(
+            "QPushButton { border: 1px solid #B0C4CE; border-radius: 2px; background-color: #E6F2F7; "
+            "color: #1D6477; font-weight: bold; font-size: 14px; padding: 0px; }"
+            "QPushButton:hover { background-color: #D0E6EE; border-color: #1D6477; }"
         )
-
-        btn_minus = QPushButton("−")
-        btn_minus.setFixedSize(20, 20)
-        btn_minus.setStyleSheet(btn_style)
-
-        lbl_depth_val = QLabel(str(current_depth_val[0]))
-        lbl_depth_val.setFixedSize(24, 20)
-        lbl_depth_val.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lbl_depth_val.setStyleSheet(
-            "border: 1px solid #B0B0B0; border-radius: 2px; background-color: #FFFFFF; "
-            "color: #000000; font-family: monospace; font-size: 11px; font-weight: bold;"
-        )
-
-        btn_plus = QPushButton("+")
-        btn_plus.setFixedSize(20, 20)
-        btn_plus.setStyleSheet(btn_style)
-
-        def update_depth(delta: int):
-            new_val = max(1, min(20, current_depth_val[0] + delta))
-            if new_val != current_depth_val[0]:
-                current_depth_val[0] = new_val
-                lbl_depth_val.setText(str(new_val))
-                on_depth_changed(new_val)
-
-        btn_minus.clicked.connect(lambda: update_depth(-1))
-        btn_plus.clicked.connect(lambda: update_depth(1))
-
-        controls_layout.addWidget(btn_minus)
-        controls_layout.addWidget(lbl_depth_val)
-        controls_layout.addWidget(btn_plus)
-        frame_layout.addWidget(controls_widget)
+        header_layout.addWidget(btn_menu)
+        frame_layout.addWidget(header_widget)
 
         line = QFrame()
         line.setFrameShape(QFrame.Shape.HLine)
         line.setFrameShadow(QFrame.Shadow.Sunken)
-        line.setStyleSheet("color: #DDDDDD; margin-bottom: 4px;")
+        line.setStyleSheet("color: #DDDDDD; margin-bottom: 2px;")
         frame_layout.addWidget(line)
 
         grid_widget = QWidget()
@@ -184,11 +214,191 @@ class StructuresDisplayView(QDialog):
         grid = QGridLayout(grid_widget)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(4)
-
         frame_layout.addWidget(grid_widget)
         frame_layout.addStretch()
-        return frame, title_lbl, grid
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 5) ===
+
+        outer_layout.addWidget(expanded_widget, stretch=1)
+
+        # === 2. КОНТЕЙНЕР СВЁРНУТОЙ КАРТОЧКИ (УЗКАЯ ПЛАШКА) ===
+        collapsed_widget = QWidget()
+        collapsed_widget.setFixedWidth(self.COLLAPSED_CARD_WIDTH - 2)
+        collapsed_widget.setStyleSheet("border: none; background: transparent;")
+        collapsed_layout = QVBoxLayout(collapsed_widget)
+        collapsed_layout.setContentsMargins(3, 6, 3, 6)
+        collapsed_layout.setSpacing(6)
+
+        btn_expand = QPushButton("▶")
+        btn_expand.setFixedSize(26, 22)
+        btn_expand.setToolTip("Развернуть карточку")
+        btn_expand.setStyleSheet(btn_style)
+        collapsed_layout.addWidget(btn_expand, alignment=Qt.AlignmentFlag.AlignHCenter)
+
+        vert_title_lbl = VerticalLabel(title_text)
+        vert_title_lbl.setFixedWidth(26)
+        vert_title_lbl.setMinimumHeight(180)
+        vert_title_lbl.setStyleSheet("color: #1D6477; font-size: 12px; font-weight: bold;")
+        vert_title_lbl.setToolTip("Нажмите, чтобы развернуть карточку")
+        vert_title_lbl.clicked.connect(on_collapse_toggled)
+        collapsed_layout.addWidget(vert_title_lbl, stretch=1, alignment=Qt.AlignmentFlag.AlignHCenter)
+
+        collapsed_widget.setVisible(False)
+        outer_layout.addWidget(collapsed_widget)
+
+        # === 3. ПРАВАЯ ГРАНИЦА ДЛЯ РАСТЯГИВАНИЯ ===
+        resize_grip = CardResizeGrip(frame)
+        resize_grip.resized.connect(on_manual_resized)
+        outer_layout.addWidget(resize_grip)
+
+        ui_refs = {
+            "expanded_widget": expanded_widget,
+            "collapsed_widget": collapsed_widget,
+            "resize_grip": resize_grip
+        }
+        btn_collapse.clicked.connect(on_collapse_toggled)
+        btn_expand.clicked.connect(on_collapse_toggled)
+        btn_menu.clicked.connect(lambda checked=False: on_menu_requested(btn_menu))
+
+        return frame, title_lbl, grid, ui_refs
+
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 4 ИЗ 11) ===
+    def _open_card_settings_menu(self, view_name: str, card_idx: int, anchor_btn: QPushButton):
+        cards_list = self.cards_registry.get(view_name, [])
+        if not (0 <= card_idx < len(cards_list)):
+            return
+        card_ui = cards_list[card_idx]
+
+        menu = QMenu(self)
+        menu.setStyleSheet("""
+            QMenu {
+                background-color: #FFFFFF;
+                border: 1px solid #999999;
+                padding: 4px;
+                font-size: 11px;
+                color: #000000;
+            }
+            QMenu::item {
+                padding: 5px 14px;
+                border-radius: 2px;
+                color: #000000;
+            }
+            QMenu::item:selected {
+                background-color: #E6F2F7;
+                color: #123E4A;
+            }
+            QMenu::separator {
+                height: 1px;
+                background: #DDDDDD;
+                margin: 4px 4px;
+            }
+        """)
+
+        # 1. Строка: "Формат:" + 3 радиокнопки Dec / Hex / Bin в одну линию
+        fmt_widget = QWidget(menu)
+        fmt_layout = QHBoxLayout(fmt_widget)
+        fmt_layout.setContentsMargins(10, 4, 10, 4)
+        fmt_layout.setSpacing(6)
+
+        lbl_fmt = QLabel("Формат:")
+        lbl_fmt.setStyleSheet("color: #000000; font-size: 11px; font-weight: bold;")
+        fmt_layout.addWidget(lbl_fmt)
+
+        rb_dec = QRadioButton("Dec")
+        rb_hex = QRadioButton("Hex")
+        rb_bin = QRadioButton("Bin")
+
+        rb_style = """
+            QRadioButton { color: #000000; font-size: 11px; font-weight: normal; background: transparent; }
+            QRadioButton::indicator { width: 12px; height: 12px; border: 1px solid #777777; border-radius: 7px; background-color: #FFFFFF; }
+            QRadioButton::indicator:checked { border: 2px solid #1D6477; background-color: #E6F2F7; width: 8px; height: 8px; padding: 2px; border-radius: 7px; }
+        """
+        for rb in (rb_dec, rb_hex, rb_bin):
+            rb.setStyleSheet(rb_style)
+
+        curr_fmt = card_ui.get("format", "dec")
+        rb_dec.setChecked(curr_fmt == "dec")
+        rb_hex.setChecked(curr_fmt == "hex")
+        rb_bin.setChecked(curr_fmt == "bin")
+
+        fmt_group = QButtonGroup(fmt_widget)
+        fmt_group.addButton(rb_dec)
+        fmt_group.addButton(rb_hex)
+        fmt_group.addButton(rb_bin)
+
+        rb_dec.toggled.connect(lambda ch: self._handle_card_format_toggle(view_name, card_idx, "dec") if ch else None)
+        rb_hex.toggled.connect(lambda ch: self._handle_card_format_toggle(view_name, card_idx, "hex") if ch else None)
+        rb_bin.toggled.connect(lambda ch: self._handle_card_format_toggle(view_name, card_idx, "bin") if ch else None)
+
+        fmt_layout.addWidget(rb_dec)
+        fmt_layout.addWidget(rb_hex)
+        fmt_layout.addWidget(rb_bin)
+
+        fmt_action = QWidgetAction(menu)
+        fmt_action.setDefaultWidget(fmt_widget)
+        menu.addAction(fmt_action)
+
+        menu.addSeparator()
+
+        # 2. Строка: "История:" вплотную с [−] 1 [+] и чёрной цифрой
+        depth_widget = QWidget(menu)
+        depth_layout = QHBoxLayout(depth_widget)
+        depth_layout.setContentsMargins(10, 4, 10, 4)
+        depth_layout.setSpacing(2)
+
+        lbl_d = QLabel("История:")
+        lbl_d.setStyleSheet("color: #000000; font-size: 11px; font-weight: bold;")
+        depth_layout.addWidget(lbl_d)
+
+        curr_d = [card_ui.get("history_depth", 1)]
+        step_btn_style = (
+            "QPushButton { border: 1px solid #999999; border-radius: 2px; background-color: #EAEAEA; "
+            "color: #000000; font-weight: bold; font-size: 12px; padding: 0px; }"
+            "QPushButton:hover { background-color: #D8E8EE; border-color: #1D6477; }"
+        )
+
+        btn_m = QPushButton("−")
+        btn_m.setFixedSize(20, 20)
+        btn_m.setStyleSheet(step_btn_style)
+
+        lbl_d_val = QLabel(str(curr_d[0]))
+        lbl_d_val.setFixedSize(24, 20)
+        lbl_d_val.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl_d_val.setStyleSheet(
+            "border: 1px solid #999999; border-radius: 2px; background-color: #FFFFFF; "
+            "color: #000000; font-family: monospace; font-size: 11px; font-weight: bold;"
+        )
+
+        btn_p = QPushButton("+")
+        btn_p.setFixedSize(20, 20)
+        btn_p.setStyleSheet(step_btn_style)
+
+        def step_depth(delta: int):
+            nv = max(1, min(20, curr_d[0] + delta))
+            if nv != curr_d[0]:
+                curr_d[0] = nv
+                lbl_d_val.setText(str(nv))
+                self._handle_card_depth_changed(view_name, card_idx, nv)
+
+        btn_m.clicked.connect(lambda: step_depth(-1))
+        btn_p.clicked.connect(lambda: step_depth(1))
+
+        depth_layout.addWidget(btn_m)
+        depth_layout.addWidget(lbl_d_val)
+        depth_layout.addWidget(btn_p)
+        depth_layout.addStretch()
+
+        depth_action = QWidgetAction(menu)
+        depth_action.setDefaultWidget(depth_widget)
+        menu.addAction(depth_action)
+
+        menu.addSeparator()
+
+        # 3. Сброс ручной ширины к автоподбору
+        act_reset_w = menu.addAction("Автоширина столбцов")
+        act_reset_w.triggered.connect(lambda: self._reset_card_manual_width(card_ui))
+
+        pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomRight())
+        menu.exec(pos)
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 5 ИЗ 11) ===
     @staticmethod
     def _clear_grid_layout(grid: QGridLayout):
         while grid.count():
@@ -198,43 +408,94 @@ class StructuresDisplayView(QDialog):
                 widget.setParent(None)
                 widget.deleteLater()
 
-    def _recalculate_card_widths(self, card_ui: dict) -> bool:
+    def _estimate_max_text_for_row(self, r_info: dict, fmt_type: str) -> str:
+        """Возвращает самую длинную возможную строку значения с учётом всех расшифровок values_map."""
+        f_type = r_info.get("type", "uint32_t")
+        v_map = r_info.get("values_map", {})
+        candidates = [self._format_value(0, f_type, fmt_type, {})]
+        if fmt_type == "dec" and isinstance(v_map, dict):
+            for k, label_txt in v_map.items():
+                candidates.append(f"{k} ({label_txt})")
+        return max(candidates, key=len)
+
+    def _reset_card_manual_width(self, card_ui: dict):
+        card_ui["manual_extra_val_w"] = 0
+        card_ui["max_seen_lbl_w"] = self.MIN_LABEL_WIDTH
+        card_ui["max_seen_val_w"] = self.MIN_VAL_WIDTH
+        self._recalculate_card_widths(card_ui)
+
+    def _handle_card_manual_resize(self, view_name: str, card_idx: int, delta_px: int):
+        cards_list = self.cards_registry.get(view_name, [])
+        if not (0 <= card_idx < len(cards_list)):
+            return
+        card_ui = cards_list[card_idx]
+        if card_ui.get("collapsed", False):
+            return
+
         depth = max(1, int(card_ui.get("history_depth", 1)))
+        curr_extra = card_ui.get("manual_extra_val_w", 0)
+        delta_per_col = delta_px / depth
+        new_extra = max(-20, curr_extra + delta_per_col)
+        card_ui["manual_extra_val_w"] = new_extra
+        self._recalculate_card_widths(card_ui)
+
+    def _recalculate_card_widths(self, card_ui: dict) -> bool:
+        frame = card_ui["frame"]
+        if card_ui.get("collapsed", False):
+            if frame.minimumWidth() != self.COLLAPSED_CARD_WIDTH or frame.maximumWidth() != self.COLLAPSED_CARD_WIDTH:
+                frame.setMinimumWidth(self.COLLAPSED_CARD_WIDTH)
+                frame.setMaximumWidth(self.COLLAPSED_CARD_WIDTH)
+                frame.updateGeometry()
+                return True
+            return False
+
+        depth = max(1, int(card_ui.get("history_depth", 1)))
+        fmt_type = card_ui.get("format", "dec")
         lbl_widgets = card_ui.get("label_widgets", [])
         inputs_map = card_ui.get("inputs", {})
+        last_rows = card_ui.get("last_rows", [])
 
         lbl_metrics = QFontMetrics(QFont("Segoe UI", 9, QFont.Weight.Bold))
         val_metrics = QFontMetrics(QFont("monospace", 9))
 
-        max_lbl_w = self.MIN_LABEL_WIDTH
+        max_lbl_w = max(self.MIN_LABEL_WIDTH, card_ui.get("max_seen_lbl_w", self.MIN_LABEL_WIDTH))
         if depth > 1:
             max_lbl_w = max(max_lbl_w, lbl_metrics.horizontalAdvance("Параметр") + 10)
         for lbl in lbl_widgets:
             max_lbl_w = max(max_lbl_w, lbl_metrics.horizontalAdvance(lbl.text()) + 10)
+        card_ui["max_seen_lbl_w"] = max_lbl_w
 
-        max_val_w = self.MIN_VAL_WIDTH
+        max_val_w = max(self.MIN_VAL_WIDTH, card_ui.get("max_seen_val_w", self.MIN_VAL_WIDTH))
         for col_idx in range(depth):
             hdr_txt = "Тек." if col_idx == 0 else f"-{col_idx}"
             max_val_w = max(max_val_w, lbl_metrics.horizontalAdvance(hdr_txt) + 12)
         for edits_list in inputs_map.values():
             for edit in edits_list:
                 max_val_w = max(max_val_w, val_metrics.horizontalAdvance(edit.text()) + 14)
+        for r_info in last_rows:
+            worst_str = self._estimate_max_text_for_row(r_info, fmt_type)
+            max_val_w = max(max_val_w, val_metrics.horizontalAdvance(worst_str) + 14)
+        card_ui["max_seen_val_w"] = max_val_w
+
+        effective_val_w = max(self.MIN_VAL_WIDTH, int(max_val_w + card_ui.get("manual_extra_val_w", 0)))
 
         for lbl in lbl_widgets:
             lbl.setFixedWidth(max_lbl_w)
         for edits_list in inputs_map.values():
             for edit in edits_list:
-                edit.setFixedWidth(max_val_w)
+                edit.setFixedWidth(effective_val_w)
 
-        grid_w = max_lbl_w + depth * max_val_w + depth * self.GRID_SPACING
-        new_card_w = max(self.MIN_CARD_WIDTH, grid_w + self.CARD_MARGINS_WIDTH)
+        title_min_w = lbl_metrics.horizontalAdvance(card_ui["title_lbl"].text()) + 68
+        grid_w = max_lbl_w + depth * effective_val_w + depth * self.GRID_SPACING
+        new_card_w = max(self.MIN_CARD_WIDTH, title_min_w, grid_w + self.CARD_MARGINS_WIDTH)
 
-        frame = card_ui["frame"]
-        if frame.width() != new_card_w:
-            frame.setFixedWidth(new_card_w)
+        if frame.minimumWidth() != new_card_w or frame.maximumWidth() != new_card_w:
+            frame.setMinimumWidth(new_card_w)
+            frame.setMaximumWidth(new_card_w)
+            frame.updateGeometry()
             return True
         return False
-
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 11) ===
     def _populate_grid_rows(
         self,
         grid: QGridLayout,
@@ -302,7 +563,7 @@ class StructuresDisplayView(QDialog):
             inputs_map[row_key] = row_edits
 
         return inputs_map, label_widgets
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 4 ИЗ 5) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 7 ИЗ 11) ===
     def _build_all_views(self, active_mappings: dict, view_definitions: dict):
         used_view_names = set(active_mappings.values())
         if not used_view_names:
@@ -341,13 +602,14 @@ class StructuresDisplayView(QDialog):
                 c_label = str(card_meta.get("label", f"Карточка #{card_idx + 1}")).strip()
                 show_mode = str(card_meta.get("show_mode", "always")).lower().strip()
                 is_visible_cfg = bool(card_meta.get("visible", True))
+                is_collapsed_cfg = bool(card_meta.get("collapsed", False))
                 hist_depth = max(1, min(20, int(card_meta.get("history_depth", 1))))
 
-                frame, title_lbl, grid = self._create_card_frame(
+                frame, title_lbl, grid, ui_refs = self._create_card_frame(
                     c_label.upper(),
-                    hist_depth,
-                    lambda fmt, v=view_name, idx=card_idx: self._handle_card_format_toggle(v, idx, fmt),
-                    lambda d, v=view_name, idx=card_idx: self._handle_card_depth_changed(v, idx, d)
+                    lambda checked=False, v=view_name, idx=card_idx: self._handle_card_collapse_toggle(v, idx),
+                    lambda btn, v=view_name, idx=card_idx: self._open_card_settings_menu(v, idx, btn),
+                    lambda d_px, v=view_name, idx=card_idx: self._handle_card_manual_resize(v, idx, d_px)
                 )
 
                 initial_rows = self._build_initial_card_rows(card_meta)
@@ -362,6 +624,8 @@ class StructuresDisplayView(QDialog):
                     "base_label": c_label,
                     "show_mode": show_mode,
                     "visible": is_visible_cfg,
+                    "collapsed": is_collapsed_cfg,
+                    "ui_refs": ui_refs,
                     "history_depth": hist_depth,
                     "frame": frame,
                     "title_lbl": title_lbl,
@@ -369,15 +633,18 @@ class StructuresDisplayView(QDialog):
                     "inputs": inputs_map,
                     "label_widgets": label_widgets,
                     "format": "dec",
-                    "last_rows": initial_rows
+                    "last_rows": initial_rows,
+                    "max_seen_lbl_w": self.MIN_LABEL_WIDTH,
+                    "max_seen_val_w": self.MIN_VAL_WIDTH,
+                    "manual_extra_val_w": 0
                 }
-                self._recalculate_card_widths(card_entry)
+                self._apply_card_collapsed_state(card_entry, is_collapsed_cfg)
                 self.cards_registry[view_name].append(card_entry)
                 self.horizontal_layout.addWidget(frame)
 
         if self.topbar_frame.isVisible():
             self.topbar_layout.addStretch()
-
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 11) ===
     @staticmethod
     def _build_initial_card_rows(card_meta: dict) -> list[dict]:
         rows = []
@@ -461,7 +728,7 @@ class StructuresDisplayView(QDialog):
                         })
 
         return rows
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 5 ИЗ 5 — КОНЕЦ ФАЙЛА) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9 ИЗ 11) ===
     def _adjust_window_size(self):
         visible_widths = []
         for i in range(self.horizontal_layout.count()):
@@ -486,10 +753,27 @@ class StructuresDisplayView(QDialog):
         self.setMinimumSize(340, 350)
         self.resize(final_width, 520)
 
+    def _apply_card_collapsed_state(self, card_ui: dict, collapsed: bool):
+        card_ui["collapsed"] = collapsed
+        ui = card_ui["ui_refs"]
+        ui["expanded_widget"].setVisible(not collapsed)
+        ui["resize_grip"].setVisible(not collapsed)
+        ui["collapsed_widget"].setVisible(collapsed)
+        self._recalculate_card_widths(card_ui)
+        self.scroll_content_widget.updateGeometry()
+
+    def _handle_card_collapse_toggle(self, view_name: str, card_idx: int):
+        cards_list = self.cards_registry.get(view_name, [])
+        if 0 <= card_idx < len(cards_list):
+            card_ui = cards_list[card_idx]
+            new_state = not card_ui.get("collapsed", False)
+            self._apply_card_collapsed_state(card_ui, new_state)
+
     def _handle_card_format_toggle(self, view_name: str, card_idx: int, fmt_type: str):
         cards_list = self.cards_registry.get(view_name, [])
         if 0 <= card_idx < len(cards_list):
             cards_list[card_idx]["format"] = fmt_type
+            cards_list[card_idx]["max_seen_val_w"] = self.MIN_VAL_WIDTH
             self._render_card_values(view_name, cards_list[card_idx])
             self._refresh_topbar(view_name, fmt_type)
 
@@ -508,7 +792,7 @@ class StructuresDisplayView(QDialog):
             card_ui["label_widgets"] = label_widgets
 
             self._render_card_values(view_name, card_ui)
-
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 11) ===
     def _refresh_topbar(self, view_name: str, fmt_type: str = "hex"):
         tb_map = self.topbar_registry.get(view_name, {})
         for src_key, entry in tb_map.items():
@@ -612,7 +896,7 @@ class StructuresDisplayView(QDialog):
         if values_map and dec_val in values_map:
             return f"{dec_val} ({values_map[dec_val]})"
         return str(dec_val)
-
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 11 ИЗ 11 — КОНЕЦ ФАЙЛА) ===
     @pyqtSlot(str, dict)
     def update_view_data(self, view_name: str, unpacked_data: dict):
         items_dict = unpacked_data.get("items", {})
