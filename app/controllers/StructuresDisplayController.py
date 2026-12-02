@@ -1,11 +1,13 @@
 # === ФАЙЛ: app/controllers/StructuresDisplayController.py (ЦЕЛИКОМ) ===
 from PyQt6.QtCore import QObject, pyqtSignal
 from app.models.BinaryStructureParser import BinaryStructureParser
+from app.models.HistoryModel import HistoryModel
 
 
 class StructuresDisplayController(QObject):
     """
-    Контроллер связки бинарного парсера (Structures/) и визуального монитора (ViewStructures/).
+    Контроллер связки бинарного парсера (Structures/), модели истории (HistoryModel)
+    и визуального монитора (ViewStructures/).
     """
     packet_unpacked = pyqtSignal(str, dict)
 
@@ -14,12 +16,16 @@ class StructuresDisplayController(QObject):
         self.cmd_view_manager = cmd_view_manager
         self.patterns_manager = patterns_manager
         self.parser = BinaryStructureParser()
+        self.history_model = HistoryModel(max_depth=20)
         self.live_display_dialog = None
 
     def set_active_display_dialog(self, dialog):
-        """Регистрирует текущую активную форму вывода."""
+        """Регистрирует текущую активную форму вывода и передает ей ссылку на модель истории."""
         self.live_display_dialog = dialog
         if self.live_display_dialog:
+            if hasattr(self.live_display_dialog, "set_history_model"):
+                self.live_display_dialog.set_history_model(self.history_model)
+
             try:
                 self.packet_unpacked.disconnect()
             except TypeError:
@@ -27,6 +33,10 @@ class StructuresDisplayController(QObject):
 
             if hasattr(self.live_display_dialog, "update_view_data"):
                 self.packet_unpacked.connect(self.live_display_dialog.update_view_data)
+
+    def clear_history(self):
+        """Сбрасывает историю телеметрии."""
+        self.history_model.clear_all()
 
     def process_and_unpack_payload(
         self,
@@ -36,10 +46,7 @@ class StructuresDisplayController(QObject):
         payload_bytes: bytes,
         override_config: dict = None
     ):
-        """Находит View-описание для команды, распаковывает Target_Structure и обновляет GUI."""
-        if not self.live_display_dialog or not self.live_display_dialog.isVisible():
-            return
-
+        """Находит View-описание для команды, распаковывает Target_Structure, пишет в историю и обновляет GUI."""
         if override_config is not None:
             config = override_config
         else:
@@ -81,4 +88,7 @@ class StructuresDisplayController(QObject):
         if unpacked_data is None:
             return
 
-        self.packet_unpacked.emit(view_name, unpacked_data)
+        self.history_model.record_unpacked_data(view_name, unpacked_data)
+
+        if self.live_display_dialog and self.live_display_dialog.isVisible():
+            self.packet_unpacked.emit(view_name, unpacked_data)
