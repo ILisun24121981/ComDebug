@@ -649,11 +649,13 @@ class StructuresDisplayView(QDialog):
                 if not src:
                     continue
                 title = str(tb_item.get("label") or src).strip()
+                tb_fmt = str(tb_item.get("format", "hex")).lower().strip()
                 lbl = QLabel(f"{title}: —")
                 self.topbar_layout.addWidget(lbl)
                 self.topbar_registry[view_name][src] = {
                     "label_widget": lbl,
                     "title": title,
+                    "format": tb_fmt,
                     "info": None
                 }
                 self.topbar_frame.setVisible(True)
@@ -1034,7 +1036,6 @@ class StructuresDisplayView(QDialog):
             cards_list[card_idx]["format"] = fmt_type
             cards_list[card_idx]["max_seen_val_w"] = self.MIN_VAL_WIDTH
             self._render_card_values(view_name, cards_list[card_idx])
-            self._refresh_topbar(view_name, fmt_type)
 
     def _handle_card_depth_changed(self, view_name: str, card_idx: int, new_depth: int):
         cards_list = self.cards_registry.get(view_name, [])
@@ -1062,13 +1063,14 @@ class StructuresDisplayView(QDialog):
             return tuple(r["row_key"] for r in rows)
         return ("default",)
 
-    def _refresh_topbar(self, view_name: str, fmt_type: str = "hex"):
+    def _refresh_topbar(self, view_name: str):
         tb_map = self.topbar_registry.get(view_name, {})
         for src_key, entry in tb_map.items():
             info = entry.get("info")
             if not info:
                 continue
-            val_str = self._format_value(info["value"], info["type"], fmt_type)
+            item_fmt = entry.get("format", "hex")
+            val_str = self._format_value(info["value"], info["type"], item_fmt)
             matched = info.get("matched_label", "")
             suffix = f" ({matched})" if matched else ""
             entry["label_widget"].setText(f"{entry['title']}: {val_str}{suffix}")
@@ -1183,7 +1185,7 @@ class StructuresDisplayView(QDialog):
             for src_key, entry in self.topbar_registry[view_name].items():
                 if src_key in items_dict:
                     entry["info"] = items_dict[src_key]
-            self._refresh_topbar(view_name, "hex")
+            self._refresh_topbar(view_name)
 
         cards_list = self.cards_registry.get(view_name, [])
 

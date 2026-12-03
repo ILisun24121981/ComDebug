@@ -4,11 +4,8 @@
   "TopBar": [
     {
       "source": "Signal_Level",
+      "format": "dec",
       "label": "Уровень сигнала"
-    },
-    {
-      "source": "FSK_struct",
-      "label": "Тип пакета"
     }
   ],
   "Cards": [
@@ -38,7 +35,6 @@
       "show_mode": "always",
       "persistent": true,
       "items": [
-        { "field": "Signal_Level" },
         { "field": "LastCmd" },
         { "field": "Inc_Cur" },
         { "field": "Inc_Dem" },
