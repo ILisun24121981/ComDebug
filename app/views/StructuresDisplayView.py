@@ -499,6 +499,7 @@ class StructuresDisplayView(QDialog):
         frame = card_ui["frame"]
         depth = max(1, int(card_ui.get("history_depth", 1)))
         fmt_type = card_ui.get("format", "dec")
+        sync_history = bool(card_ui.get("sync_history", False))
         lbl_widgets = card_ui.get("label_widgets", [])
         inputs_map = card_ui.get("inputs", {})
         last_rows = card_ui.get("last_rows", [])
@@ -515,7 +516,12 @@ class StructuresDisplayView(QDialog):
 
         max_val_w = max(self.MIN_VAL_WIDTH, card_ui.get("max_seen_val_w", self.MIN_VAL_WIDTH))
         for col_idx in range(depth):
-            hdr_txt = "Тек." if col_idx == 0 else f"-{col_idx}"
+            if col_idx == 0:
+                hdr_txt = "Тек."
+            elif sync_history:
+                hdr_txt = "0" if col_idx == 1 else f"-{col_idx - 1}"
+            else:
+                hdr_txt = f"-{col_idx}"
             max_val_w = max(max_val_w, lbl_metrics.horizontalAdvance(hdr_txt) + 12)
         for edits_list in inputs_map.values():
             for edit in edits_list:
@@ -548,7 +554,8 @@ class StructuresDisplayView(QDialog):
         self,
         grid: QGridLayout,
         rows_meta: list[dict],
-        history_depth: int = 1
+        history_depth: int = 1,
+        sync_history: bool = False
     ) -> tuple[dict[str, list[QLineEdit]], list[QLabel]]:
         inputs_map = {}
         label_widgets = []
@@ -567,7 +574,13 @@ class StructuresDisplayView(QDialog):
             grid.addWidget(hdr_param, 0, 0)
 
             for col_idx in range(depth):
-                col_title = "Тек." if col_idx == 0 else f"-{col_idx}"
+                if col_idx == 0:
+                    col_title = "Тек."
+                elif sync_history:
+                    col_title = "0" if col_idx == 1 else f"-{col_idx - 1}"
+                else:
+                    col_title = f"-{col_idx}"
+
                 hdr_col = QLabel(col_title)
                 hdr_col.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 hdr_col.setStyleSheet(
@@ -663,7 +676,7 @@ class StructuresDisplayView(QDialog):
                 )
 
                 initial_rows = self._build_initial_card_rows(card_meta, target_struct_name)
-                inputs_map, label_widgets = self._populate_grid_rows(grid, initial_rows, hist_depth)
+                inputs_map, label_widgets = self._populate_grid_rows(grid, initial_rows, hist_depth, is_sync_cfg)
 
                 is_initially_active = is_visible_cfg and (show_mode != "on_data")
 
@@ -1002,8 +1015,18 @@ class StructuresDisplayView(QDialog):
     def _handle_card_sync_history_toggle(self, view_name: str, card_idx: int, sync_enabled: bool):
         cards_list = self.cards_registry.get(view_name, [])
         if 0 <= card_idx < len(cards_list):
-            cards_list[card_idx]["sync_history"] = sync_enabled
-            self._render_card_values(view_name, cards_list[card_idx])
+            card_ui = cards_list[card_idx]
+            card_ui["sync_history"] = sync_enabled
+            depth = card_ui.get("history_depth", 1)
+
+            self._clear_grid_layout(card_ui["grid"])
+            inputs_map, label_widgets = self._populate_grid_rows(
+                card_ui["grid"], card_ui["last_rows"], depth, sync_enabled
+            )
+            card_ui["inputs"] = inputs_map
+            card_ui["label_widgets"] = label_widgets
+
+            self._render_card_values(view_name, card_ui)
 
     def _handle_card_format_toggle(self, view_name: str, card_idx: int, fmt_type: str):
         cards_list = self.cards_registry.get(view_name, [])
@@ -1018,12 +1041,15 @@ class StructuresDisplayView(QDialog):
         if 0 <= card_idx < len(cards_list):
             card_ui = cards_list[card_idx]
             card_ui["history_depth"] = new_depth
+            sync_enabled = bool(card_ui.get("sync_history", False))
 
             if self.history_model and new_depth > self.history_model.max_depth:
                 self.history_model.set_max_depth(new_depth)
 
             self._clear_grid_layout(card_ui["grid"])
-            inputs_map, label_widgets = self._populate_grid_rows(card_ui["grid"], card_ui["last_rows"], new_depth)
+            inputs_map, label_widgets = self._populate_grid_rows(
+                card_ui["grid"], card_ui["last_rows"], new_depth, sync_enabled
+            )
             card_ui["inputs"] = inputs_map
             card_ui["label_widgets"] = label_widgets
 
@@ -1212,8 +1238,11 @@ class StructuresDisplayView(QDialog):
             new_keys = [r["row_key"] for r in effective_rows]
 
             if old_keys != new_keys:
+                sync_enabled = bool(card_ui.get("sync_history", False))
                 self._clear_grid_layout(card_ui["grid"])
-                inputs_map, label_widgets = self._populate_grid_rows(card_ui["grid"], effective_rows, depth)
+                inputs_map, label_widgets = self._populate_grid_rows(
+                    card_ui["grid"], effective_rows, depth, sync_enabled
+                )
                 card_ui["inputs"] = inputs_map
                 card_ui["label_widgets"] = label_widgets
 
