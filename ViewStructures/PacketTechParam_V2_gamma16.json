@@ -1,0 +1,48 @@
+{
+  "//_COMMENT_//": "Визуальное отображение пакета PacketTechParam_V2_gamma16 (папка ViewStructures/)",
+  "Target_Structure": "PacketTechParam_V2_gamma16",
+  "TopBar": [
+    {
+      "source": "SigLevel",
+      "label": "Уровень сигнала",
+      "format": "dec"
+    },
+    {
+      "source": "LastCmd",
+      "label": "Последняя команда",
+      "format": "hex"
+    }
+  ],
+  "Cards": [
+    {
+      "label": "Все параметры_OUT",
+      "show_mode": "always",
+      "items": [
+        { "field": "status" },
+        { "field": "Inc_Cur" },
+        { "field": "Azm_Cur" },
+        { "field": "G_total" },
+        { "field": "Gx" },
+        { "field": "B_total" },
+        { "field": "Inc_Dem" },
+        { "field": "Azm_Dem" },
+        { "field": "TF_Dem" },
+        { "field": "UT_RPM" },
+        { "field": "LT_RPM" },
+        { "field": "CC_RPM" },
+        { "field": "CU_RPM" },
+        { "field": "ShockImpact" },
+        { "field": "RMS_BHA_ACC" },
+        { "field": "PWM_AVG" },
+        { "field": "Stearing_ratio" },
+        { "field": "LastCmd" },
+        { "field": "SigLevel" },
+        { "field": "Gamma_Up" },
+        { "field": "Gamma_Right" },
+        { "field": "Gamma_Down" },
+        { "field": "Gamma_Left" },
+        { "field": "Gamma_Avg" }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 1 ИЗ 12) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 1 ИЗ 13) ===
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QMenu, QWidgetAction, QCheckBox,
     QLabel, QLineEdit, QScrollArea, QWidget, QFrame, QPushButton, QRadioButton, QButtonGroup, QSizePolicy
@@ -73,12 +73,12 @@ class CardResizeGrip(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             self._dragging = False
         super().mouseReleaseEvent(event)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 12) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 13) ===
 class StructuresDisplayView(QDialog):
     """
     Визуальный монитор декомпозиции данных (MVC View).
-    Поддерживает 'all_data', 'sync_history' (с переключателем в меню '⋮'),
-    левую док-панель свёрнутых карточек и автоподбор ширины столбцов.
+    Поддерживает 'all_data', 'sync_history', индивидуальные форматы в TopBar,
+    левую док-панель свёрнутых карточек и горизонтальную прокрутку истории.
     """
 
     MIN_CARD_WIDTH = 220
@@ -175,14 +175,14 @@ class StructuresDisplayView(QDialog):
         """Скрывает предупреждение о несохранённом шаблоне после сохранения конфигурации."""
         if hasattr(self, "unsaved_label"):
             self.unsaved_label.setVisible(False)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 12) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 13) ===
     def _create_card_frame(
         self,
         title_text: str,
         on_collapse_toggled,
         on_menu_requested,
         on_manual_resized
-    ) -> tuple[QFrame, QLabel, QGridLayout, dict]:
+    ) -> tuple[QFrame, QLabel, dict]:
         btn_style = (
             "QPushButton { border: 1px solid #B0C4CE; border-radius: 2px; background-color: #E6F2F7; "
             "color: #1D6477; font-weight: bold; font-size: 11px; padding: 0px; }"
@@ -222,11 +222,6 @@ class StructuresDisplayView(QDialog):
         btn_collapse.setStyleSheet(btn_style)
         header_layout.addWidget(btn_collapse)
 
-        title_lbl = QLabel(title_text)
-        title_lbl.setStyleSheet("color: #1D6477; font-size: 12px; font-weight: bold;")
-        title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        header_layout.addWidget(title_lbl, stretch=1)
-
         btn_menu = QPushButton("⋮")
         btn_menu.setFixedSize(22, 22)
         btn_menu.setToolTip("Настройки отображения карточки")
@@ -236,6 +231,12 @@ class StructuresDisplayView(QDialog):
             "QPushButton:hover { background-color: #D0E6EE; border-color: #1D6477; }"
         )
         header_layout.addWidget(btn_menu)
+
+        title_lbl = QLabel(title_text)
+        title_lbl.setStyleSheet("color: #1D6477; font-size: 12px; font-weight: bold;")
+        title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        header_layout.addWidget(title_lbl, stretch=1)
+
         frame_layout.addWidget(header_widget)
 
         line = QFrame()
@@ -244,12 +245,41 @@ class StructuresDisplayView(QDialog):
         line.setStyleSheet("color: #DDDDDD; margin-bottom: 2px;")
         frame_layout.addWidget(line)
 
-        grid_widget = QWidget()
-        grid_widget.setStyleSheet("border: none; background: transparent;")
-        grid = QGridLayout(grid_widget)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(4)
-        frame_layout.addWidget(grid_widget)
+        body_row = QWidget()
+        body_row.setStyleSheet("border: none; background: transparent;")
+        body_hbox = QHBoxLayout(body_row)
+        body_hbox.setContentsMargins(0, 0, 0, 0)
+        body_hbox.setSpacing(4)
+        body_hbox.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+
+        fixed_widget = QWidget()
+        fixed_widget.setStyleSheet("border: none; background: transparent;")
+        fixed_grid = QGridLayout(fixed_widget)
+        fixed_grid.setContentsMargins(0, 0, 0, 0)
+        fixed_grid.setSpacing(4)
+        body_hbox.addWidget(fixed_widget, 0, Qt.AlignmentFlag.AlignTop)
+
+        hist_scroll = QScrollArea()
+        hist_scroll.setWidgetResizable(False)
+        hist_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        hist_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        hist_scroll.setStyleSheet("""
+            QScrollArea { border: none; background: transparent; }
+            QScrollBar:horizontal { height: 8px; background: #EAEAEA; border-radius: 3px; }
+            QScrollBar::handle:horizontal { background: #B0C4CE; border-radius: 3px; min-width: 20px; }
+            QScrollBar::handle:horizontal:hover { background: #1D6477; }
+            QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0px; }
+        """)
+
+        hist_widget = QWidget()
+        hist_widget.setStyleSheet("border: none; background: transparent;")
+        hist_grid = QGridLayout(hist_widget)
+        hist_grid.setContentsMargins(0, 0, 0, 0)
+        hist_grid.setSpacing(4)
+        hist_scroll.setWidget(hist_widget)
+
+        body_hbox.addWidget(hist_scroll, 1, Qt.AlignmentFlag.AlignTop)
+        frame_layout.addWidget(body_row)
         frame_layout.addStretch()
 
         outer_layout.addWidget(content_container, stretch=1)
@@ -286,14 +316,19 @@ class StructuresDisplayView(QDialog):
 
         ui_refs = {
             "collapsed_tab": collapsed_tab,
-            "resize_grip": resize_grip
+            "resize_grip": resize_grip,
+            "fixed_widget": fixed_widget,
+            "fixed_grid": fixed_grid,
+            "hist_grid": hist_grid,
+            "hist_scroll": hist_scroll,
+            "hist_widget": hist_widget
         }
         btn_collapse.clicked.connect(on_collapse_toggled)
         btn_expand.clicked.connect(on_collapse_toggled)
         btn_menu.clicked.connect(lambda checked=False: on_menu_requested(btn_menu))
 
-        return frame, title_lbl, grid, ui_refs
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 4 ИЗ 12) ===
+        return frame, title_lbl, ui_refs
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 4 ИЗ 13) ===
     @staticmethod
     def _is_sync_history_relevant(card_meta: dict) -> bool:
         """Чекбокс 'Синхронно' актуален только для карточек, сохраняющих строки разных веток/пакетов."""
@@ -336,7 +371,7 @@ class StructuresDisplayView(QDialog):
 
         fmt_widget = QWidget(menu)
         fmt_layout = QHBoxLayout(fmt_widget)
-        fmt_layout.setContentsMargins(10, 4, 10, 4)
+        fmt_layout.setContentsMargins(10, 4, 6, 4)
         fmt_layout.setSpacing(6)
 
         lbl_fmt = QLabel("Формат:")
@@ -372,6 +407,18 @@ class StructuresDisplayView(QDialog):
         fmt_layout.addWidget(rb_dec)
         fmt_layout.addWidget(rb_hex)
         fmt_layout.addWidget(rb_bin)
+        fmt_layout.addSpacing(8)
+
+        btn_close_menu = QPushButton("✕")
+        btn_close_menu.setFixedSize(18, 18)
+        btn_close_menu.setToolTip("Закрыть настройки")
+        btn_close_menu.setStyleSheet(
+            "QPushButton { border: 1px solid #CCCCCC; border-radius: 2px; background-color: #F5F5F5; "
+            "color: #555555; font-weight: bold; font-size: 10px; padding: 0px; }"
+            "QPushButton:hover { background-color: #FDECEA; border-color: #D9534F; color: #D9534F; }"
+        )
+        btn_close_menu.clicked.connect(menu.close)
+        fmt_layout.addWidget(btn_close_menu)
 
         fmt_action = QWidgetAction(menu)
         fmt_action.setDefaultWidget(fmt_widget)
@@ -453,17 +500,20 @@ class StructuresDisplayView(QDialog):
         act_reset_w = menu.addAction("Автоширина столбцов")
         act_reset_w.triggered.connect(lambda: self._reset_card_manual_width(card_ui))
 
-        pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomRight())
+        pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft())
         menu.exec(pos)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 5 ИЗ 12) ===
+
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 5 ИЗ 13) ===
     @staticmethod
-    def _clear_grid_layout(grid: QGridLayout):
-        while grid.count():
-            item = grid.takeAt(0)
-            widget = item.widget()
-            if widget:
-                widget.setParent(None)
-                widget.deleteLater()
+    def _clear_card_grids(card_ui: dict):
+        ui = card_ui["ui_refs"]
+        for grid in (ui["fixed_grid"], ui["hist_grid"]):
+            while grid.count():
+                item = grid.takeAt(0)
+                widget = item.widget()
+                if widget:
+                    widget.setParent(None)
+                    widget.deleteLater()
 
     def _estimate_max_text_for_row(self, r_info: dict, fmt_type: str) -> str:
         f_type = r_info.get("type", "uint32_t")
@@ -475,7 +525,7 @@ class StructuresDisplayView(QDialog):
         return max(candidates, key=len)
 
     def _reset_card_manual_width(self, card_ui: dict):
-        card_ui["manual_extra_val_w"] = 0
+        card_ui["manual_card_width"] = None
         card_ui["max_seen_lbl_w"] = self.MIN_LABEL_WIDTH
         card_ui["max_seen_val_w"] = self.MIN_VAL_WIDTH
         self._recalculate_card_widths(card_ui)
@@ -488,16 +538,22 @@ class StructuresDisplayView(QDialog):
         if card_ui.get("collapsed", False):
             return
 
-        depth = max(1, int(card_ui.get("history_depth", 1)))
-        curr_extra = card_ui.get("manual_extra_val_w", 0)
-        delta_per_col = delta_px / depth
-        new_extra = max(-20, curr_extra + delta_per_col)
-        card_ui["manual_extra_val_w"] = new_extra
+        curr_w = card_ui["frame"].width()
+        min_allowed_w = max(
+            180,
+            card_ui.get("max_seen_lbl_w", self.MIN_LABEL_WIDTH)
+            + card_ui.get("max_seen_val_w", self.MIN_VAL_WIDTH)
+            + self.CARD_MARGINS_WIDTH + 10
+        )
+        new_w = max(min_allowed_w, curr_w + delta_px)
+        card_ui["manual_card_width"] = new_w
         self._recalculate_card_widths(card_ui)
 
     def _recalculate_card_widths(self, card_ui: dict) -> bool:
         frame = card_ui["frame"]
+        ui = card_ui["ui_refs"]
         depth = max(1, int(card_ui.get("history_depth", 1)))
+        hist_cols = max(0, depth - 1)
         fmt_type = card_ui.get("format", "dec")
         sync_history = bool(card_ui.get("sync_history", False))
         lbl_widgets = card_ui.get("label_widgets", [])
@@ -531,17 +587,47 @@ class StructuresDisplayView(QDialog):
             max_val_w = max(max_val_w, val_metrics.horizontalAdvance(worst_str) + 14)
         card_ui["max_seen_val_w"] = max_val_w
 
-        effective_val_w = max(self.MIN_VAL_WIDTH, int(max_val_w + card_ui.get("manual_extra_val_w", 0)))
-
         for lbl in lbl_widgets:
             lbl.setFixedWidth(max_lbl_w)
-        for edits_list in inputs_map.values():
-            for edit in edits_list:
-                edit.setFixedWidth(effective_val_w)
 
-        title_min_w = lbl_metrics.horizontalAdvance(card_ui["title_lbl"].text()) + 68
-        grid_w = max_lbl_w + depth * effective_val_w + depth * self.GRID_SPACING
-        new_card_w = max(self.MIN_CARD_WIDTH, title_min_w, grid_w + self.CARD_MARGINS_WIDTH)
+        title_min_w = lbl_metrics.horizontalAdvance(card_ui["title_lbl"].text()) + 76
+        fixed_part_w = max_lbl_w + self.GRID_SPACING + max_val_w
+        hist_content_w = hist_cols * max_val_w + max(0, hist_cols - 1) * self.GRID_SPACING
+        total_grid_w = fixed_part_w + (self.GRID_SPACING + hist_content_w if hist_cols > 0 else 0)
+        auto_card_w = max(self.MIN_CARD_WIDTH, title_min_w, total_grid_w + self.CARD_MARGINS_WIDTH)
+
+        manual_w = card_ui.get("manual_card_width")
+        new_card_w = manual_w if manual_w is not None else auto_card_w
+
+        if hist_cols == 0 or not last_rows:
+            ui["hist_scroll"].setVisible(False)
+            curr_col_w = max(max_val_w, new_card_w - max_lbl_w - self.GRID_SPACING - self.CARD_MARGINS_WIDTH)
+            for edits_list in inputs_map.values():
+                if edits_list:
+                    edits_list[0].setFixedWidth(curr_col_w)
+        else:
+            avail_vals_w = max(0, new_card_w - max_lbl_w - self.GRID_SPACING - self.CARD_MARGINS_WIDTH)
+            all_vals_auto_w = depth * max_val_w + (depth - 1) * self.GRID_SPACING
+
+            if avail_vals_w >= all_vals_auto_w:
+                col_w = int((avail_vals_w - (depth - 1) * self.GRID_SPACING) / depth)
+                need_scrollbar = False
+            else:
+                col_w = max_val_w
+                avail_hist_w = max(0, avail_vals_w - max_val_w - self.GRID_SPACING)
+                need_scrollbar = avail_hist_w < hist_content_w
+
+            for edits_list in inputs_map.values():
+                for edit in edits_list:
+                    edit.setFixedWidth(col_w)
+
+            ui["fixed_widget"].adjustSize()
+            exact_h = ui["fixed_widget"].sizeHint().height()
+            exact_hist_w = hist_cols * col_w + max(0, hist_cols - 1) * self.GRID_SPACING
+
+            ui["hist_widget"].setFixedSize(exact_hist_w, exact_h)
+            ui["hist_scroll"].setFixedHeight(exact_h + (11 if need_scrollbar else 0))
+            ui["hist_scroll"].setVisible(True)
 
         if frame.minimumWidth() != new_card_w or frame.maximumWidth() != new_card_w:
             frame.setMinimumWidth(new_card_w)
@@ -549,14 +635,17 @@ class StructuresDisplayView(QDialog):
             frame.updateGeometry()
             return True
         return False
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 12) ===
+
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 13) ===
     def _populate_grid_rows(
-        self,
-        grid: QGridLayout,
-        rows_meta: list[dict],
-        history_depth: int = 1,
-        sync_history: bool = False
+            self,
+            ui_refs: dict,
+            rows_meta: list[dict],
+            history_depth: int = 1,
+            sync_history: bool = False
     ) -> tuple[dict[str, list[QLineEdit]], list[QLabel]]:
+        fixed_grid = ui_refs["fixed_grid"]
+        hist_grid = ui_refs["hist_grid"]
         inputs_map = {}
         label_widgets = []
         depth = max(1, int(history_depth))
@@ -564,31 +653,37 @@ class StructuresDisplayView(QDialog):
         if not rows_meta:
             empty_lbl = QLabel("Ожидание данных...")
             empty_lbl.setStyleSheet("color: #777777; font-style: italic; font-weight: normal;")
-            grid.addWidget(empty_lbl, 0, 0, 1, depth + 1)
+            fixed_grid.addWidget(empty_lbl, 0, 0)
+            empty_lbl.show()
             return inputs_map, label_widgets
 
         row_offset = 0
         if depth > 1:
             hdr_param = QLabel("Параметр")
+            hdr_param.setFixedHeight(16)
             hdr_param.setStyleSheet("color: #666666; font-size: 10px; font-weight: bold;")
-            grid.addWidget(hdr_param, 0, 0)
+            fixed_grid.addWidget(hdr_param, 0, 0)
+            hdr_param.show()
 
-            for col_idx in range(depth):
-                if col_idx == 0:
-                    col_title = "Тек."
-                elif sync_history:
+            hdr_curr = QLabel("Тек.")
+            hdr_curr.setFixedHeight(16)
+            hdr_curr.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            hdr_curr.setStyleSheet("color: #1D6477; font-size: 10px; font-weight: bold;")
+            fixed_grid.addWidget(hdr_curr, 0, 1)
+            hdr_curr.show()
+
+            for col_idx in range(1, depth):
+                if sync_history:
                     col_title = "0" if col_idx == 1 else f"-{col_idx - 1}"
                 else:
                     col_title = f"-{col_idx}"
 
                 hdr_col = QLabel(col_title)
+                hdr_col.setFixedHeight(16)
                 hdr_col.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                hdr_col.setStyleSheet(
-                    "color: #1D6477; font-size: 10px; font-weight: bold;"
-                    if col_idx == 0 else
-                    "color: #777777; font-size: 10px; font-weight: normal;"
-                )
-                grid.addWidget(hdr_col, 0, col_idx + 1)
+                hdr_col.setStyleSheet("color: #777777; font-size: 10px; font-weight: normal;")
+                hist_grid.addWidget(hdr_col, 0, col_idx - 1)
+                hdr_col.show()
             row_offset = 1
 
         for idx, r_info in enumerate(rows_meta):
@@ -598,33 +693,41 @@ class StructuresDisplayView(QDialog):
             is_bit = r_info.get("is_bit", False)
 
             lbl_name = QLabel(display_label)
+            lbl_name.setFixedHeight(18)
             lbl_name.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             if is_bit:
                 lbl_name.setStyleSheet("color: #1D6477; font-weight: normal; font-size: 11px;")
-            grid.addWidget(lbl_name, grid_row, 0)
+            fixed_grid.addWidget(lbl_name, grid_row, 0)
+            lbl_name.show()
             label_widgets.append(lbl_name)
 
             row_edits = []
             for col_idx in range(depth):
                 val_input = QLineEdit("—")
                 val_input.setReadOnly(True)
+                val_input.setFixedHeight(18)
                 if col_idx == 0:
                     val_input.setStyleSheet(
                         "border: 1px solid #CCCCCC; border-radius: 1px; background-color: #FFFFFF; "
-                        "color: #0000FF; font-family: monospace; font-size: 11px; height: 18px; padding-left: 2px;"
+                        "color: #0000FF; font-family: monospace; font-size: 11px; padding-left: 2px;"
                     )
+                    fixed_grid.addWidget(val_input, grid_row, 1)
                 else:
                     val_input.setStyleSheet(
                         "border: 1px solid #DCDCDC; border-radius: 1px; background-color: #F2F4F7; "
-                        "color: #555555; font-family: monospace; font-size: 11px; height: 18px; padding-left: 2px;"
+                        "color: #555555; font-family: monospace; font-size: 11px; padding-left: 2px;"
                     )
-                grid.addWidget(val_input, grid_row, col_idx + 1)
+                    hist_grid.addWidget(val_input, grid_row, col_idx - 1)
+                val_input.show()
                 row_edits.append(val_input)
 
             inputs_map[row_key] = row_edits
 
+        ui_refs["fixed_widget"].show()
+        ui_refs["hist_widget"].show()
         return inputs_map, label_widgets
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 7 ИЗ 12) ===
+
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 7 ИЗ 13) ===
     def _build_all_views(self, active_mappings: dict, view_definitions: dict):
         used_view_names = set(active_mappings.values())
         if not used_view_names:
@@ -670,7 +773,7 @@ class StructuresDisplayView(QDialog):
                 is_sync_cfg = bool(card_meta.get("sync_history", False))
                 hist_depth = max(1, min(20, int(card_meta.get("history_depth", 1))))
 
-                frame, title_lbl, grid, ui_refs = self._create_card_frame(
+                frame, title_lbl, ui_refs = self._create_card_frame(
                     c_label.upper(),
                     lambda checked=False, v=view_name, idx=card_idx: self._handle_card_collapse_toggle(v, idx),
                     lambda btn, v=view_name, idx=card_idx: self._open_card_settings_menu(v, idx, btn),
@@ -678,7 +781,7 @@ class StructuresDisplayView(QDialog):
                 )
 
                 initial_rows = self._build_initial_card_rows(card_meta, target_struct_name)
-                inputs_map, label_widgets = self._populate_grid_rows(grid, initial_rows, hist_depth, is_sync_cfg)
+                inputs_map, label_widgets = self._populate_grid_rows(ui_refs, initial_rows, hist_depth, is_sync_cfg)
 
                 is_initially_active = is_visible_cfg and (show_mode != "on_data")
 
@@ -695,14 +798,13 @@ class StructuresDisplayView(QDialog):
                     "history_depth": hist_depth,
                     "frame": frame,
                     "title_lbl": title_lbl,
-                    "grid": grid,
                     "inputs": inputs_map,
                     "label_widgets": label_widgets,
                     "format": "dec",
                     "last_rows": initial_rows,
                     "max_seen_lbl_w": self.MIN_LABEL_WIDTH,
                     "max_seen_val_w": self.MIN_VAL_WIDTH,
-                    "manual_extra_val_w": 0
+                    "manual_card_width": None
                 }
                 self._recalculate_card_widths(card_entry)
                 self.cards_registry[view_name].append(card_entry)
@@ -755,7 +857,7 @@ class StructuresDisplayView(QDialog):
                 frame.setVisible(True)
 
         self.collapsed_dock.setVisible(has_collapsed)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 12) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 13) ===
     def _collect_schema_for_structure(self, struct_name: str, visited: set = None) -> tuple[list[dict], dict[str, list[dict]], dict[str, list[dict]]]:
         if visited is None:
             visited = set()
@@ -844,7 +946,7 @@ class StructuresDisplayView(QDialog):
 
         visited.discard(struct_name)
         return all_fields, bf_by_parent, fields_by_block
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9 ИЗ 12) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9 ИЗ 13) ===
     def _build_initial_card_rows(self, card_meta: dict, target_struct_name: str = "") -> list[dict]:
         all_data = bool(card_meta.get("all_data", False))
         all_fields, bf_by_parent, fields_by_block = ([], {}, {})
@@ -981,7 +1083,7 @@ class StructuresDisplayView(QDialog):
                         })
 
         return rows
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 12) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 13) ===
     def _adjust_window_size(self):
         visible_widths = []
         for card_ui in self._ordered_cards:
@@ -1021,9 +1123,9 @@ class StructuresDisplayView(QDialog):
             card_ui["sync_history"] = sync_enabled
             depth = card_ui.get("history_depth", 1)
 
-            self._clear_grid_layout(card_ui["grid"])
+            self._clear_card_grids(card_ui)
             inputs_map, label_widgets = self._populate_grid_rows(
-                card_ui["grid"], card_ui["last_rows"], depth, sync_enabled
+                card_ui["ui_refs"], card_ui["last_rows"], depth, sync_enabled
             )
             card_ui["inputs"] = inputs_map
             card_ui["label_widgets"] = label_widgets
@@ -1047,15 +1149,15 @@ class StructuresDisplayView(QDialog):
             if self.history_model and new_depth > self.history_model.max_depth:
                 self.history_model.set_max_depth(new_depth)
 
-            self._clear_grid_layout(card_ui["grid"])
+            self._clear_card_grids(card_ui)
             inputs_map, label_widgets = self._populate_grid_rows(
-                card_ui["grid"], card_ui["last_rows"], new_depth, sync_enabled
+                card_ui["ui_refs"], card_ui["last_rows"], new_depth, sync_enabled
             )
             card_ui["inputs"] = inputs_map
             card_ui["label_widgets"] = label_widgets
 
             self._render_card_values(view_name, card_ui)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 11 ИЗ 12) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 11 ИЗ 13) ===
     @staticmethod
     def _get_card_branch_key(card_meta: dict, rows: list[dict]) -> tuple:
         has_block = any(isinstance(it, dict) and "block" in it for it in card_meta.get("items", []))
@@ -1119,7 +1221,7 @@ class StructuresDisplayView(QDialog):
                     edit_widget.setText("—")
 
         return self._recalculate_card_widths(card_ui)
-
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 12 ИЗ 13) ===
     @staticmethod
     def _format_value(value, f_type: str, fmt: str, values_map: dict = None) -> str:
         if isinstance(value, float):
@@ -1176,7 +1278,7 @@ class StructuresDisplayView(QDialog):
         if values_map and dec_val in values_map:
             return f"{dec_val} ({values_map[dec_val]})"
         return str(dec_val)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 12 ИЗ 12 — КОНЕЦ ФАЙЛА) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 13 ИЗ 13 — КОНЕЦ ФАЙЛА) ===
     @pyqtSlot(str, dict)
     def update_view_data(self, view_name: str, unpacked_data: dict):
         items_dict = unpacked_data.get("items", {})
@@ -1241,9 +1343,9 @@ class StructuresDisplayView(QDialog):
 
             if old_keys != new_keys:
                 sync_enabled = bool(card_ui.get("sync_history", False))
-                self._clear_grid_layout(card_ui["grid"])
+                self._clear_card_grids(card_ui)
                 inputs_map, label_widgets = self._populate_grid_rows(
-                    card_ui["grid"], effective_rows, depth, sync_enabled
+                    card_ui["ui_refs"], effective_rows, depth, sync_enabled
                 )
                 card_ui["inputs"] = inputs_map
                 card_ui["label_widgets"] = label_widgets
