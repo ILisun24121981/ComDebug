@@ -1,59 +1,39 @@
 {
-  "//_COMMENT_//": "Заполните желаемый формат отображения согласно ViewStructures_Guide (см. справку ниже в этом файле)",
-  "Structure_Name": "FSK_packets",
-  "Structure_Type": "dynamic",
+  "//_COMMENT_//": "Бинарное описание пакета FSK (папка Structures/)",
+  "Structure_Name": "FSK_RX_debug",
   "Blocks": [
-	{
+    {
       "block_type": "discriminator",
       "id": "FSK_struct",
-      "name": "Тип_пакета",	  
       "type": "uint8_t",
-	  "values": {
-		"0x00": "Пакет_0",
-		"0x01": "Пакет_1",
-		"0x02": "Пакет_2",
-		"0x03": "Пакет_3",
-		"0x04": "Пакет_4",
+      "values": {
+        "0x00": "Пакет_0",
+        "0x01": "Пакет_1",
+        "0x02": "Пакет_2",
+        "0x03": "Пакет_3",
+        "0x04": "Пакет_4",
 		"0xFF": "Уровень сигнала"
-	  }
-    },	
-	{
+      }
+    },
+    {
       "block_type": "switch",
+      "id": "sw_fsk",
       "discriminator_id": "FSK_struct",
       "Variants": {
-        "0x00": {
-          "label": "Пакет_0",         
-          "ref_struct": "FSK_Packet_0"
-        },
-        "0x01": {
-          "label": "Пакет_1",         
-          "ref_struct": "FSK_Packet_1"
-        },
-        "0x02": {
-          "label": "Пакет_2",         
-          "ref_struct": "FSK_Packet_2"
-        },
-		"0x03": {
-          "label": "Пакет_3",         
-          "ref_struct": "FSK_Packet_3"
-        },
-		"0x04": {
-          "label": "Пакет_4",         
-          "ref_struct": "FSK_Packet_4"
-        },
-		"0xFF": {
-          "label": "Пакет_4",
-          "visible": false,
-          "Fields": [
-            {
-              "name": "Sig_Level",
-              "type": "uint16_t",
-              "show_in_bar": true,
-              "description": "Уровень Сигнала"
-            }
-          ]
+        "0x00": { "ref_struct": "FSK_Packet_0" },
+        "0x01": { "ref_struct": "FSK_Packet_1" },
+        "0x02": { "ref_struct": "FSK_Packet_2" },
+        "0x03": { "ref_struct": "FSK_Packet_3" },
+        "0x04": { "ref_struct": "FSK_Packet_4" },
+		"0xFF": { "Fields": [
+          {
+          "name": "Signal_Level",
+          "type": "uint16_t",
+          "description": "Уровень сигнала"
+          }
+        ]
         }
       }
-    }  
+    }
   ]
 }
