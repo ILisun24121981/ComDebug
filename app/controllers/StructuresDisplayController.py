@@ -46,7 +46,7 @@ class StructuresDisplayController(QObject):
         payload_bytes: bytes,
         override_config: dict = None
     ):
-        """Находит View-описание для команды, распаковывает Target_Structure, пишет в историю и обновляет GUI."""
+        """Находит View-описание для команды, распаковывает Target_Structure и обновляет GUI."""
         if override_config is not None:
             config = override_config
         else:
@@ -88,7 +88,29 @@ class StructuresDisplayController(QObject):
         if unpacked_data is None:
             return
 
-        self.history_model.record_unpacked_data(view_name, unpacked_data)
-
-        if self.live_display_dialog and self.live_display_dialog.isVisible():
+        if not (self.live_display_dialog and self.live_display_dialog.isVisible()):
+            self._record_history_background(view_name, view_meta, unpacked_data)
+        else:
             self.packet_unpacked.emit(view_name, unpacked_data)
+
+    def _record_history_background(self, view_name: str, view_meta: dict, unpacked_data: dict):
+        """Записывает историю всех карточек представления в фоне, пока окно монитора закрыто."""
+        from app.views.StructuresDisplayView import StructuresDisplayView
+
+        for card_idx, card_meta in enumerate(view_meta.get("cards", [])):
+            if not isinstance(card_meta, dict) or not card_meta.get("visible", True):
+                continue
+
+            new_rows = StructuresDisplayView._resolve_card_rows_from_data(card_meta, unpacked_data)
+            if not new_rows:
+                continue
+
+            is_accumulating = StructuresDisplayView._is_sync_history_relevant(card_meta)
+            if is_accumulating:
+                all_params = [r["param_name"] for r in new_rows]
+                present_vals = {r["param_name"]: r["value"] for r in new_rows}
+                self.history_model.record_persistent_step(view_name, card_idx, all_params, present_vals)
+            else:
+                branch_key = StructuresDisplayView._get_card_branch_key(card_meta, new_rows)
+                vals_by_param = {r["param_name"]: r["value"] for r in new_rows}
+                self.history_model.record_dynamic_frame(view_name, card_idx, vals_by_param, branch_key=branch_key)

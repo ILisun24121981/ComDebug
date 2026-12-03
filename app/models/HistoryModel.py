@@ -5,15 +5,20 @@ from collections import deque
 class HistoryModel:
     """
     Модель хранения истории параметров телеметрии (MVC Model).
-    - persistent=True (накопительные карточки): возвращает последние реальные замеры параметра.
-    - persistent=False (обычные карточки): синхронизирует столбцы по кадрам конкретной карточки
-      и ветки блока (branch_key); если в рамках ветки сработал внутренний дискриминатор,
-      для отсутствующего поля возвращает None ('—').
+    1. Для обычных карточек (без persistent / all_data / keep_rows):
+       хранит покадровую историю в рамках ветки блока (для switch-блоков ветки разделены,
+       для bitfields_of/field внутри одного пакета неактивные ветки дискриминатора получают None -> '—').
+    2. Для накопительных карточек (persistent=True / all_data=True / keep_rows=True):
+       хранит единый поток шагов карточки с None для непришедших параметров:
+       - sync_history=False: отбрасывает None, показывая последние реальные замеры каждого поля подряд.
+       - sync_history=True: в 'Тек.' ставит актуальное последнее значение параметра,
+         а в '-1', '-2'... выводит синхронную ленту пакетов с прочерками '—' (где '-1' — самый свежий пакет).
     """
 
     def __init__(self, max_depth: int = 20):
         self.max_depth = max(1, int(max_depth))
-        self._param_history: dict[str, dict[str, deque]] = {}
+        self._buffer_limit = self.max_depth * 5
+        self._persistent_buffers: dict[tuple[str, int], dict[str, deque]] = {}
         self._card_seq: dict[tuple[str, int, tuple], int] = {}
         self._card_frame_history: dict[tuple[str, int, tuple], dict[str, deque]] = {}
 
@@ -22,46 +27,71 @@ class HistoryModel:
         if new_max == self.max_depth:
             return
         self.max_depth = new_max
-        for view_bucket in self._param_history.values():
-            for param_name, old_buf in view_bucket.items():
-                view_bucket[param_name] = deque(old_buf, maxlen=self.max_depth)
+        self._buffer_limit = self.max_depth * 5
+        for card_bucket in self._persistent_buffers.values():
+            for param_name, old_buf in card_bucket.items():
+                card_bucket[param_name] = deque(old_buf, maxlen=self._buffer_limit)
         for card_bucket in self._card_frame_history.values():
             for param_name, old_buf in card_bucket.items():
                 card_bucket[param_name] = deque(old_buf, maxlen=self.max_depth)
 
-    def record_unpacked_data(self, view_name: str, unpacked_data: dict):
-        """Записывает реальные значения всех пришедших полей в попараметровую историю."""
-        if not view_name or not unpacked_data:
-            return
+    def record_persistent_step(
+        self,
+        view_name: str,
+        card_idx: int,
+        all_card_params: list[str],
+        present_values: dict
+    ):
+        """Записывает один общий шаг для накопительной карточки (пришедшим -> val, остальным -> None)."""
+        key = (view_name, card_idx)
+        card_bucket = self._persistent_buffers.setdefault(key, {})
 
-        p_bucket = self._param_history.setdefault(view_name, {})
-        recorded = set()
+        all_keys = set(all_card_params) | set(present_values.keys())
+        for p_name in all_keys:
+            buf = card_bucket.get(p_name)
+            if buf is None:
+                existing_len = max((len(b) for b in card_bucket.values()), default=0)
+                buf = deque([None] * min(existing_len, self._buffer_limit), maxlen=self._buffer_limit)
+                card_bucket[p_name] = buf
 
-        items_dict = unpacked_data.get("items", {})
-        for param_name, info in items_dict.items():
-            if isinstance(info, dict) and "value" in info and info["value"] is not None:
-                p_bucket.setdefault(param_name, deque(maxlen=self.max_depth)).appendleft(info["value"])
-                recorded.add(param_name)
+            buf.appendleft(present_values.get(p_name, None))
 
-        bitfields_dict = unpacked_data.get("bitfields", {})
-        for bf_list in bitfields_dict.values():
-            if not isinstance(bf_list, list):
-                continue
-            for bf_info in bf_list:
-                bf_name = bf_info.get("name")
-                val = bf_info.get("value")
-                if bf_name and val is not None and bf_name not in recorded:
-                    p_bucket.setdefault(bf_name, deque(maxlen=self.max_depth)).appendleft(val)
-                    recorded.add(bf_name)
+    def get_persistent_history(
+        self,
+        view_name: str,
+        card_idx: int,
+        param_name: str,
+        depth: int,
+        sync_history: bool = False
+    ) -> list:
+        """
+        Возвращает историю для накопительной карточки:
+        - sync_history=False: отбрасывает None, показывая последние depth реальных замеров подряд.
+        - sync_history=True: в 'Тек.' ставит актуальное последнее значение параметра,
+          а в '-1', '-2'... выводит синхронную ленту пакетов с прочерками '—'.
+        """
+        if depth <= 0 or not view_name or not param_name:
+            return []
+        buf = self._persistent_buffers.get((view_name, card_idx), {}).get(param_name)
+        if not buf:
+            return []
 
-    def record_card_frame(
+        if not sync_history:
+            return [val for val in buf if val is not None][:depth]
+
+        current_val = next((val for val in buf if val is not None), None)
+        if depth == 1:
+            return [current_val]
+        return [current_val] + list(buf)[:depth - 1]
+
+    def record_dynamic_frame(
         self,
         view_name: str,
         card_idx: int,
         values_by_param: dict,
         branch_key: tuple = ("default",)
     ):
-        """Фиксирует кадр карточки в рамках её текущей ветки (branch_key)."""
+        """Записывает кадр для обычной карточки (с сохранением прочерков для неактивных веток битового дискриминатора)."""
         key = (view_name, card_idx, branch_key)
         seq = self._card_seq.get(key, 0) + 1
         self._card_seq[key] = seq
@@ -71,22 +101,17 @@ class HistoryModel:
             if val is not None:
                 c_bucket.setdefault(param_name, deque(maxlen=self.max_depth)).appendleft((seq, val))
 
-    def get_history(
+    def get_dynamic_history(
         self,
         view_name: str,
+        card_idx: int,
         param_name: str,
         depth: int,
-        persistent: bool = False,
-        card_idx: int = 0,
         branch_key: tuple = ("default",)
     ) -> list:
+        """Возвращает покадровую историю обычной карточки (None для кадров, где поле отсутствовало)."""
         if depth <= 0 or not view_name or not param_name:
             return []
-
-        if persistent:
-            buf = self._param_history.get(view_name, {}).get(param_name)
-            return list(buf)[:depth] if buf else []
-
         key = (view_name, card_idx, branch_key)
         latest_seq = self._card_seq.get(key, 0)
         if latest_seq == 0:
@@ -104,6 +129,6 @@ class HistoryModel:
         return result
 
     def clear_all(self):
-        self._param_history.clear()
+        self._persistent_buffers.clear()
         self._card_seq.clear()
         self._card_frame_history.clear()

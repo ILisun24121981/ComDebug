@@ -205,6 +205,7 @@ class SetCmdDataViewController(QObject):
             active_mappings = config.get("mappings", {})
 
         available_views = self.cmd_view_manager.load_available_view_structures()
+        all_structures = self.cmd_view_manager.load_available_binary_structures()
 
         from app.views.StructuresDisplayView import StructuresDisplayView
 
@@ -212,7 +213,8 @@ class SetCmdDataViewController(QObject):
             active_mappings=active_mappings,
             view_definitions=available_views,
             is_unsaved=is_unsaved_mode,
-            parent=self.view.parent()
+            parent=self.view.parent(),
+            all_structures=all_structures
         )
 
         self.display_math_controller.set_active_display_dialog(self.live_display_dialog)

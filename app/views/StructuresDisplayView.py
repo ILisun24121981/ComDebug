@@ -1,6 +1,6 @@
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 1 ИЗ 8) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 1 ИЗ 12) ===
 from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QMenu, QWidgetAction,
+    QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QMenu, QWidgetAction, QCheckBox,
     QLabel, QLineEdit, QScrollArea, QWidget, QFrame, QPushButton, QRadioButton, QButtonGroup, QSizePolicy
 )
 from PyQt6.QtGui import QFont, QFontMetrics, QPainter
@@ -40,7 +40,8 @@ class VerticalLabel(QLabel):
         painter.rotate(-90)
         painter.drawText(0, 0, self.height(), self.width(), Qt.AlignmentFlag.AlignCenter, self.text())
         painter.end()
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 8) ===
+
+
 class CardResizeGrip(QWidget):
     """Правая граница карточки для ручного изменения ширины карточки и столбцов мышью."""
     resized = pyqtSignal(int)
@@ -72,13 +73,12 @@ class CardResizeGrip(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             self._dragging = False
         super().mouseReleaseEvent(event)
-
-
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 12) ===
 class StructuresDisplayView(QDialog):
     """
     Визуальный монитор декомпозиции данных (MVC View).
-    Поддерживает левую многоколоночную док-панель свёрнутых карточек,
-    меню настроек '⋮' и автоподбор ширины столбцов.
+    Поддерживает 'all_data', 'sync_history' (с переключателем в меню '⋮'),
+    левую док-панель свёрнутых карточек и автоподбор ширины столбцов.
     """
 
     MIN_CARD_WIDTH = 220
@@ -88,11 +88,19 @@ class StructuresDisplayView(QDialog):
     CARD_MARGINS_WIDTH = 22
     GRID_SPACING = 4
 
-    def __init__(self, active_mappings: dict, view_definitions: dict, is_unsaved: bool = False, parent=None):
+    def __init__(
+        self,
+        active_mappings: dict,
+        view_definitions: dict,
+        is_unsaved: bool = False,
+        parent=None,
+        all_structures: dict = None
+    ):
         super().__init__(parent)
         self.setWindowTitle("Монитор декомпозиции структур данных")
 
         self.view_definitions = view_definitions
+        self.all_structures = all_structures or {}
         self.history_model = None
 
         self.topbar_registry = {}
@@ -114,7 +122,6 @@ class StructuresDisplayView(QDialog):
         self.topbar_frame.setVisible(False)
         main_layout.addWidget(self.topbar_frame)
 
-        # Рабочая область: слева док свёрнутых плашек, справа прокручиваемая область развёрнутых карточек
         workspace_widget = QWidget()
         workspace_layout = QHBoxLayout(workspace_widget)
         workspace_layout.setContentsMargins(0, 0, 0, 0)
@@ -163,7 +170,12 @@ class StructuresDisplayView(QDialog):
         for view_name, cards_list in self.cards_registry.items():
             for card_ui in cards_list:
                 self._render_card_values(view_name, card_ui)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 8) ===
+
+    def mark_as_saved(self):
+        """Скрывает предупреждение о несохранённом шаблоне после сохранения конфигурации."""
+        if hasattr(self, "unsaved_label"):
+            self.unsaved_label.setVisible(False)
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 12) ===
     def _create_card_frame(
         self,
         title_text: str,
@@ -177,7 +189,6 @@ class StructuresDisplayView(QDialog):
             "QPushButton:hover { background-color: #D0E6EE; border-color: #1D6477; }"
         )
 
-        # === 1. РАЗВЁРНУТАЯ КАРТОЧКА ===
         frame = QFrame()
         frame.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
         frame.setStyleSheet("""
@@ -247,7 +258,6 @@ class StructuresDisplayView(QDialog):
         resize_grip.resized.connect(on_manual_resized)
         outer_layout.addWidget(resize_grip)
 
-        # === 2. ОТДЕЛЬНАЯ КОМПАКТНАЯ СВЁРНУТАЯ ПЛАШКА (СЖАТА ПО ВЫСОТЕ) ===
         collapsed_tab = QFrame()
         collapsed_tab.setFixedWidth(self.COLLAPSED_CARD_WIDTH)
         collapsed_tab.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
@@ -283,7 +293,16 @@ class StructuresDisplayView(QDialog):
         btn_menu.clicked.connect(lambda checked=False: on_menu_requested(btn_menu))
 
         return frame, title_lbl, grid, ui_refs
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 4 ИЗ 8) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 4 ИЗ 12) ===
+    @staticmethod
+    def _is_sync_history_relevant(card_meta: dict) -> bool:
+        """Чекбокс 'Синхронно' актуален только для карточек, сохраняющих строки разных веток/пакетов."""
+        return bool(
+            card_meta.get("persistent", False)
+            or card_meta.get("all_data", False)
+            or card_meta.get("keep_rows", False)
+        )
+
     def _open_card_settings_menu(self, view_name: str, card_idx: int, anchor_btn: QPushButton):
         cards_list = self.cards_registry.get(view_name, [])
         if not (0 <= card_idx < len(cards_list)):
@@ -360,14 +379,18 @@ class StructuresDisplayView(QDialog):
 
         menu.addSeparator()
 
-        depth_widget = QWidget(menu)
-        depth_layout = QHBoxLayout(depth_widget)
-        depth_layout.setContentsMargins(10, 4, 10, 4)
-        depth_layout.setSpacing(2)
+        hist_widget = QWidget(menu)
+        hist_vbox = QVBoxLayout(hist_widget)
+        hist_vbox.setContentsMargins(10, 4, 10, 4)
+        hist_vbox.setSpacing(6)
+
+        depth_row = QHBoxLayout()
+        depth_row.setContentsMargins(0, 0, 0, 0)
+        depth_row.setSpacing(2)
 
         lbl_d = QLabel("История:")
         lbl_d.setStyleSheet("color: #000000; font-size: 11px; font-weight: bold;")
-        depth_layout.addWidget(lbl_d)
+        depth_row.addWidget(lbl_d)
 
         curr_d = [card_ui.get("history_depth", 1)]
         step_btn_style = (
@@ -402,14 +425,28 @@ class StructuresDisplayView(QDialog):
         btn_m.clicked.connect(lambda: step_depth(-1))
         btn_p.clicked.connect(lambda: step_depth(1))
 
-        depth_layout.addWidget(btn_m)
-        depth_layout.addWidget(lbl_d_val)
-        depth_layout.addWidget(btn_p)
-        depth_layout.addStretch()
+        depth_row.addWidget(btn_m)
+        depth_row.addWidget(lbl_d_val)
+        depth_row.addWidget(btn_p)
+        depth_row.addStretch()
+        hist_vbox.addLayout(depth_row)
 
-        depth_action = QWidgetAction(menu)
-        depth_action.setDefaultWidget(depth_widget)
-        menu.addAction(depth_action)
+        if self._is_sync_history_relevant(card_ui["meta"]):
+            chk_sync = QCheckBox("Синхронно")
+            chk_sync.setChecked(bool(card_ui.get("sync_history", False)))
+            chk_sync.setStyleSheet("""
+                QCheckBox { color: #000000; font-size: 11px; font-weight: normal; spacing: 6px; }
+                QCheckBox::indicator { width: 13px; height: 13px; border: 1px solid #777777; border-radius: 2px; background-color: #FFFFFF; }
+                QCheckBox::indicator:checked { background-color: #1D6477; border-color: #1D6477; }
+            """)
+            chk_sync.toggled.connect(
+                lambda checked: self._handle_card_sync_history_toggle(view_name, card_idx, checked)
+            )
+            hist_vbox.addWidget(chk_sync)
+
+        hist_action = QWidgetAction(menu)
+        hist_action.setDefaultWidget(hist_widget)
+        menu.addAction(hist_action)
 
         menu.addSeparator()
 
@@ -418,7 +455,7 @@ class StructuresDisplayView(QDialog):
 
         pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomRight())
         menu.exec(pos)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 5 ИЗ 8) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 5 ИЗ 12) ===
     @staticmethod
     def _clear_grid_layout(grid: QGridLayout):
         while grid.count():
@@ -506,7 +543,7 @@ class StructuresDisplayView(QDialog):
             frame.updateGeometry()
             return True
         return False
-
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 12) ===
     def _populate_grid_rows(
         self,
         grid: QGridLayout,
@@ -574,7 +611,7 @@ class StructuresDisplayView(QDialog):
             inputs_map[row_key] = row_edits
 
         return inputs_map, label_widgets
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 8) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 7 ИЗ 12) ===
     def _build_all_views(self, active_mappings: dict, view_definitions: dict):
         used_view_names = set(active_mappings.values())
         if not used_view_names:
@@ -588,6 +625,7 @@ class StructuresDisplayView(QDialog):
                 continue
 
             view_meta = view_definitions[view_name]
+            target_struct_name = view_meta.get("target_structure") or view_name
             self.topbar_registry[view_name] = {}
             self.cards_registry[view_name] = []
 
@@ -614,6 +652,7 @@ class StructuresDisplayView(QDialog):
                 show_mode = str(card_meta.get("show_mode", "always")).lower().strip()
                 is_visible_cfg = bool(card_meta.get("visible", True))
                 is_collapsed_cfg = bool(card_meta.get("collapsed", False))
+                is_sync_cfg = bool(card_meta.get("sync_history", False))
                 hist_depth = max(1, min(20, int(card_meta.get("history_depth", 1))))
 
                 frame, title_lbl, grid, ui_refs = self._create_card_frame(
@@ -623,7 +662,7 @@ class StructuresDisplayView(QDialog):
                     lambda d_px, v=view_name, idx=card_idx: self._handle_card_manual_resize(v, idx, d_px)
                 )
 
-                initial_rows = self._build_initial_card_rows(card_meta)
+                initial_rows = self._build_initial_card_rows(card_meta, target_struct_name)
                 inputs_map, label_widgets = self._populate_grid_rows(grid, initial_rows, hist_depth)
 
                 is_initially_active = is_visible_cfg and (show_mode != "on_data")
@@ -636,6 +675,7 @@ class StructuresDisplayView(QDialog):
                     "visible": is_visible_cfg,
                     "has_active_data": is_initially_active,
                     "collapsed": is_collapsed_cfg,
+                    "sync_history": is_sync_cfg,
                     "ui_refs": ui_refs,
                     "history_depth": hist_depth,
                     "frame": frame,
@@ -658,11 +698,6 @@ class StructuresDisplayView(QDialog):
             self.topbar_layout.addStretch()
 
     def _relayout_cards(self):
-        """
-        Укладывает свёрнутые карточки в левую док-панель сверху вниз
-        с переносом в новый столбец по достижении высоты окна,
-        а развёрнутые — в основную горизонтальную область.
-        """
         while self.collapsed_dock_layout.count():
             item = self.collapsed_dock_layout.takeAt(0)
             if item.widget():
@@ -705,25 +740,167 @@ class StructuresDisplayView(QDialog):
                 frame.setVisible(True)
 
         self.collapsed_dock.setVisible(has_collapsed)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 7 ИЗ 8) ===
-    @staticmethod
-    def _build_initial_card_rows(card_meta: dict) -> list[dict]:
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 12) ===
+    def _collect_schema_for_structure(self, struct_name: str, visited: set = None) -> tuple[list[dict], dict[str, list[dict]], dict[str, list[dict]]]:
+        if visited is None:
+            visited = set()
+        if not struct_name or struct_name in visited or struct_name not in self.all_structures:
+            return [], {}, {}
+        visited.add(struct_name)
+
+        meta = self.all_structures[struct_name]
+        all_fields = []
+        bf_by_parent = {}
+        fields_by_block = {}
+
+        def _extract_bitfields(parent_name: str, bf_list: list):
+            res = []
+            for bf in bf_list:
+                if not isinstance(bf, dict):
+                    continue
+                if "Variants" in bf and isinstance(bf["Variants"], dict):
+                    for var_items in bf["Variants"].values():
+                        if isinstance(var_items, list):
+                            res.extend(_extract_bitfields(parent_name, var_items))
+                elif "name" in bf:
+                    w = int(bf.get("width", 1))
+                    v_map = {int(k, 0): str(v) for k, v in bf.get("values", {}).items()} if isinstance(bf.get("values"), dict) else {}
+                    res.append({
+                        "name": str(bf["name"]).strip(),
+                        "type": f"bitfield:{w}",
+                        "values_map": v_map
+                    })
+            if res:
+                bf_by_parent.setdefault(parent_name, []).extend(res)
+            return res
+
+        def _extract_fields_list(f_list: list) -> list[dict]:
+            extracted = []
+            for f in f_list:
+                if not isinstance(f, dict) or "name" not in f:
+                    continue
+                f_name = str(f["name"]).strip()
+                f_type = str(f.get("type", "uint32_t")).strip()
+                v_map = {int(k, 0): str(v) for k, v in f.get("values", {}).items()} if isinstance(f.get("values"), dict) else {}
+                extracted.append({"name": f_name, "type": f_type, "values_map": v_map})
+                if "bitfields" in f and isinstance(f["bitfields"], list):
+                    _extract_bitfields(f_name, f["bitfields"])
+            return extracted
+
+        if isinstance(meta.get("Fields"), list):
+            all_fields.extend(_extract_fields_list(meta["Fields"]))
+
+        if isinstance(meta.get("Blocks"), list):
+            for blk in meta["Blocks"]:
+                if not isinstance(blk, dict):
+                    continue
+                b_type = str(blk.get("block_type", "")).lower().strip()
+                b_id = str(blk.get("id", "")).strip()
+                blk_collected = []
+
+                if b_type in ("fields", "discriminator"):
+                    if "ref_struct" in blk:
+                        sub_f, sub_bf, sub_blk = self._collect_schema_for_structure(blk["ref_struct"], visited.copy())
+                        blk_collected.extend(sub_f)
+                        for k, v in sub_bf.items():
+                            bf_by_parent.setdefault(k, []).extend(v)
+                        for k, v in sub_blk.items():
+                            fields_by_block.setdefault(k, []).extend(v)
+                    elif isinstance(blk.get("Fields"), list):
+                        blk_collected.extend(_extract_fields_list(blk["Fields"]))
+
+                elif b_type == "switch" and isinstance(blk.get("Variants"), dict):
+                    for var_def in blk["Variants"].values():
+                        if not isinstance(var_def, dict):
+                            continue
+                        if "ref_struct" in var_def:
+                            sub_f, sub_bf, sub_blk = self._collect_schema_for_structure(var_def["ref_struct"], visited.copy())
+                            blk_collected.extend(sub_f)
+                            for k, v in sub_bf.items():
+                                bf_by_parent.setdefault(k, []).extend(v)
+                            for k, v in sub_blk.items():
+                                fields_by_block.setdefault(k, []).extend(v)
+                        elif isinstance(var_def.get("Fields"), list):
+                            blk_collected.extend(_extract_fields_list(var_def["Fields"]))
+
+                all_fields.extend(blk_collected)
+                if b_id:
+                    fields_by_block.setdefault(b_id, []).extend(blk_collected)
+
+        visited.discard(struct_name)
+        return all_fields, bf_by_parent, fields_by_block
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9 ИЗ 12) ===
+    def _build_initial_card_rows(self, card_meta: dict, target_struct_name: str = "") -> list[dict]:
+        all_data = bool(card_meta.get("all_data", False))
+        all_fields, bf_by_parent, fields_by_block = ([], {}, {})
+        if all_data and target_struct_name:
+            all_fields, bf_by_parent, fields_by_block = self._collect_schema_for_structure(target_struct_name)
+
+        fields_map = {f["name"]: f for f in all_fields}
         rows = []
+        seen_keys = set()
+
         for idx, item in enumerate(card_meta.get("items", [])):
             if not isinstance(item, dict):
                 continue
+
             if "field" in item:
                 f_name = str(item["field"]).strip()
                 disp = str(item.get("label") or f_name).strip()
-                rows.append({
-                    "row_key": f"fld_{idx}_{f_name}",
-                    "param_name": f_name,
-                    "display_label": disp,
-                    "value": None,
-                    "type": "uint32_t",
-                    "values_map": {},
-                    "is_bit": False
-                })
+                f_meta = fields_map.get(f_name, {})
+                rk = f"fld_{idx}_{f_name}"
+                if rk not in seen_keys:
+                    seen_keys.add(rk)
+                    rows.append({
+                        "row_key": rk,
+                        "param_name": f_name,
+                        "display_label": disp,
+                        "value": None,
+                        "type": f_meta.get("type", "uint32_t"),
+                        "values_map": f_meta.get("values_map", {}),
+                        "is_bit": str(f_meta.get("type", "")).startswith("bitfield:")
+                    })
+
+            elif all_data and "bitfields_of" in item:
+                parent_name = str(item["bitfields_of"]).strip()
+                exclude_set = set(item.get("exclude", []))
+                for bf_info in bf_by_parent.get(parent_name, []):
+                    bf_name = bf_info["name"]
+                    if bf_name in exclude_set:
+                        continue
+                    rk = f"bf_{idx}_{parent_name}_{bf_name}"
+                    if rk not in seen_keys:
+                        seen_keys.add(rk)
+                        rows.append({
+                            "row_key": rk,
+                            "param_name": bf_name,
+                            "display_label": bf_name,
+                            "value": None,
+                            "type": bf_info["type"],
+                            "values_map": bf_info.get("values_map", {}),
+                            "is_bit": True
+                        })
+
+            elif all_data and "block" in item:
+                block_id = str(item["block"]).strip()
+                exclude_set = set(item.get("exclude", []))
+                for f_info in fields_by_block.get(block_id, []):
+                    f_name = f_info["name"]
+                    if f_name in exclude_set:
+                        continue
+                    rk = f"blk_{idx}_{block_id}_{f_name}"
+                    if rk not in seen_keys:
+                        seen_keys.add(rk)
+                        rows.append({
+                            "row_key": rk,
+                            "param_name": f_name,
+                            "display_label": f_name,
+                            "value": None,
+                            "type": f_info["type"],
+                            "values_map": f_info.get("values_map", {}),
+                            "is_bit": str(f_info.get("type", "")).startswith("bitfield:")
+                        })
+
         return rows
 
     @staticmethod
@@ -789,7 +966,7 @@ class StructuresDisplayView(QDialog):
                         })
 
         return rows
-
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 12) ===
     def _adjust_window_size(self):
         visible_widths = []
         for card_ui in self._ordered_cards:
@@ -822,6 +999,12 @@ class StructuresDisplayView(QDialog):
             card_ui["collapsed"] = not card_ui.get("collapsed", False)
             self._relayout_cards()
 
+    def _handle_card_sync_history_toggle(self, view_name: str, card_idx: int, sync_enabled: bool):
+        cards_list = self.cards_registry.get(view_name, [])
+        if 0 <= card_idx < len(cards_list):
+            cards_list[card_idx]["sync_history"] = sync_enabled
+            self._render_card_values(view_name, cards_list[card_idx])
+
     def _handle_card_format_toggle(self, view_name: str, card_idx: int, fmt_type: str):
         cards_list = self.cards_registry.get(view_name, [])
         if 0 <= card_idx < len(cards_list):
@@ -845,13 +1028,14 @@ class StructuresDisplayView(QDialog):
             card_ui["label_widgets"] = label_widgets
 
             self._render_card_values(view_name, card_ui)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 8 — КОНЕЦ ФАЙЛА) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 11 ИЗ 12) ===
     @staticmethod
     def _get_card_branch_key(card_meta: dict, rows: list[dict]) -> tuple:
         has_block = any(isinstance(it, dict) and "block" in it for it in card_meta.get("items", []))
         if has_block:
             return tuple(r["row_key"] for r in rows)
         return ("default",)
+
     def _refresh_topbar(self, view_name: str, fmt_type: str = "hex"):
         tb_map = self.topbar_registry.get(view_name, {})
         for src_key, entry in tb_map.items():
@@ -867,10 +1051,12 @@ class StructuresDisplayView(QDialog):
         fmt_type = card_ui.get("format", "dec")
         depth = card_ui.get("history_depth", 1)
         inputs = card_ui.get("inputs", {})
-        is_persistent = bool(card_ui["meta"].get("persistent", False))
+        card_meta = card_ui["meta"]
+        is_accumulating = self._is_sync_history_relevant(card_meta)
+        sync_history = bool(card_ui.get("sync_history", False))
         card_idx = card_ui.get("card_idx", 0)
         last_rows = card_ui.get("last_rows", [])
-        branch_key = self._get_card_branch_key(card_ui["meta"], last_rows)
+        branch_key = self._get_card_branch_key(card_meta, last_rows)
 
         for r_info in last_rows:
             r_key = r_info["row_key"]
@@ -881,9 +1067,14 @@ class StructuresDisplayView(QDialog):
 
             hist_values = []
             if self.history_model and p_name:
-                hist_values = self.history_model.get_history(
-                    view_name, p_name, depth, persistent=is_persistent, card_idx=card_idx, branch_key=branch_key
-                )
+                if is_accumulating:
+                    hist_values = self.history_model.get_persistent_history(
+                        view_name, card_idx, p_name, depth, sync_history=sync_history
+                    )
+                else:
+                    hist_values = self.history_model.get_dynamic_history(
+                        view_name, card_idx, p_name, depth, branch_key=branch_key
+                    )
             elif r_info.get("value") is not None:
                 hist_values = [r_info["value"]]
 
@@ -957,6 +1148,7 @@ class StructuresDisplayView(QDialog):
         if values_map and dec_val in values_map:
             return f"{dec_val} ({values_map[dec_val]})"
         return str(dec_val)
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 12 ИЗ 12 — КОНЕЦ ФАЙЛА) ===
     @pyqtSlot(str, dict)
     def update_view_data(self, view_name: str, unpacked_data: dict):
         items_dict = unpacked_data.get("items", {})
@@ -976,47 +1168,45 @@ class StructuresDisplayView(QDialog):
             card_meta = card_ui["meta"]
             show_mode = card_ui["show_mode"]
             is_persistent = bool(card_meta.get("persistent", False))
-            keep_rows = bool(card_meta.get("keep_rows", False))
+            is_accumulating = self._is_sync_history_relevant(card_meta)
             depth = card_ui.get("history_depth", 1)
             card_idx = card_ui.get("card_idx", 0)
 
             new_rows = self._resolve_card_rows_from_data(card_meta, unpacked_data)
             has_data = len(new_rows) > 0
 
-            if is_persistent:
-                incoming_map = {r["row_key"]: r for r in new_rows}
-                for existing_row in card_ui["last_rows"]:
-                    rk = existing_row["row_key"]
-                    if rk in incoming_map:
-                        existing_row.update(incoming_map[rk])
-                self._render_card_values(view_name, card_ui)
-                continue
-
-            if show_mode == "on_data":
+            if show_mode == "on_data" and not is_persistent:
                 if card_ui.get("has_active_data") != has_data:
                     card_ui["has_active_data"] = has_data
                     self._relayout_cards()
                 if not has_data:
                     continue
 
-            if not has_data and show_mode == "always":
+            if not has_data:
                 continue
 
-            if self.history_model and has_data:
-                branch_key = self._get_card_branch_key(card_meta, new_rows)
-                values_by_param = {r["param_name"]: r["value"] for r in new_rows}
-                self.history_model.record_card_frame(view_name, card_idx, values_by_param, branch_key=branch_key)
-
-            if keep_rows:
+            if is_accumulating:
                 merged_rows = list(card_ui["last_rows"])
-                existing_keys = {r["row_key"] for r in merged_rows}
+                existing_map = {r["row_key"]: r for r in merged_rows}
                 for r in new_rows:
-                    if r["row_key"] not in existing_keys:
+                    rk = r["row_key"]
+                    if rk in existing_map:
+                        existing_map[rk].update(r)
+                    else:
                         merged_rows.append(r)
-                        existing_keys.add(r["row_key"])
+                        existing_map[rk] = r
                 effective_rows = merged_rows
+
+                if self.history_model:
+                    all_card_params = [r["param_name"] for r in effective_rows]
+                    present_values = {r["param_name"]: r["value"] for r in new_rows}
+                    self.history_model.record_persistent_step(view_name, card_idx, all_card_params, present_values)
             else:
                 effective_rows = new_rows
+                if self.history_model:
+                    branch_key = self._get_card_branch_key(card_meta, new_rows)
+                    values_by_param = {r["param_name"]: r["value"] for r in new_rows}
+                    self.history_model.record_dynamic_frame(view_name, card_idx, values_by_param, branch_key=branch_key)
 
             old_keys = [r["row_key"] for r in card_ui["last_rows"]]
             new_keys = [r["row_key"] for r in effective_rows]
@@ -1029,5 +1219,3 @@ class StructuresDisplayView(QDialog):
 
             card_ui["last_rows"] = effective_rows
             self._render_card_values(view_name, card_ui)
-
-
