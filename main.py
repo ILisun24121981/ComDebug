@@ -1,8 +1,10 @@
+# === ФАЙЛ: main.py (ЦЕЛИКОМ) ===
 import os
 import sys
 import pathlib
 import traceback
 import faulthandler
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication
 from app.models.ConfigManager import ConfigManager
 from app.views.MainWindow import MainWindow
@@ -81,11 +83,33 @@ def main():
     main_window = MainWindow()
 
     # 3. Запускаем корневой оркестратор, передавая ему Модель и Вид
-    # Он автоматически соберет всю иерархию изолированных контроллеров
     root_controller = ApplicationController(
         config_manager=config_manager,
         main_window=main_window
     )
+
+    # При закрытии главного окна закрываем и уничтожаем независимое окно монитора и завершаем процесс
+    orig_close_event = main_window.closeEvent
+
+    def _on_main_window_close(event):
+        dialog = getattr(
+            root_controller.set_cmd_data_view_controller,
+            "live_display_dialog",
+            None
+        )
+        if dialog is not None:
+            try:
+                dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+                dialog.close()
+            except RuntimeError:
+                pass
+            root_controller.set_cmd_data_view_controller.live_display_dialog = None
+
+        orig_close_event(event)
+        if event.isAccepted():
+            app.quit()
+
+    main_window.closeEvent = _on_main_window_close
 
     # Отображаем главное окно оператора КНБК на экране
     main_window.show()

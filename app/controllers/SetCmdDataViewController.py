@@ -1,5 +1,5 @@
 # === ФАЙЛ: app/controllers/SetCmdDataViewController.py (ЧАСТЬ 1 ИЗ 3) ===
-from PyQt6.QtCore import QObject
+from PyQt6.QtCore import QObject, Qt
 from PyQt6.QtWidgets import QDialog, QMessageBox
 from app.views.CmdDataSettingView import CmdDataSettingView
 from app.models.CmdViewManager import CmdViewManager
@@ -169,8 +169,11 @@ class SetCmdDataViewController(QObject):
             self.refresh_patterns_list()
             self.view.combo_patterns.setCurrentText(name)
 
-            if self.live_display_dialog and self.live_display_dialog.isVisible():
-                self.live_display_dialog.mark_as_saved()
+            try:
+                if self.live_display_dialog and self.live_display_dialog.isVisible():
+                    self.live_display_dialog.mark_as_saved()
+            except RuntimeError:
+                self.live_display_dialog = None
 
     def open_manage_mappings_dialog(self):
         names = self.cmd_view_manager.load_pattern_names(self.active_protocol)
@@ -185,8 +188,12 @@ class SetCmdDataViewController(QObject):
         controller = ManageAutoPollingPatternsController(
             dialog, self.cmd_view_manager, self.active_protocol
         )
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.refresh_patterns_list()
+        dialog.exec()
+        self.refresh_patterns_list()
+
+    def _on_display_dialog_destroyed(self):
+        self.live_display_dialog = None
+        self.display_math_controller.set_active_display_dialog(None)
 
     def open_telemetry_display_window(self):
         is_unsaved_mode = self.view.radio_new.isChecked() or self.view.input_pattern_name.isVisible()
@@ -204,6 +211,15 @@ class SetCmdDataViewController(QObject):
             config = self.cmd_view_manager.load_pattern_config(self.active_protocol, current_pattern_name)
             active_mappings = config.get("mappings", {})
 
+        # Если окно монитора уже было открыто — корректно закрываем и уничтожаем старый экземпляр
+        if self.live_display_dialog is not None:
+            try:
+                self.live_display_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+                self.live_display_dialog.close()
+            except RuntimeError:
+                pass
+            self.live_display_dialog = None
+
         available_views = self.cmd_view_manager.load_available_view_structures()
         all_structures = self.cmd_view_manager.load_available_binary_structures()
 
@@ -213,9 +229,11 @@ class SetCmdDataViewController(QObject):
             active_mappings=active_mappings,
             view_definitions=available_views,
             is_unsaved=is_unsaved_mode,
-            parent=self.view.parent(),
+            parent=None,
             all_structures=all_structures
         )
+        self.live_display_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self.live_display_dialog.destroyed.connect(self._on_display_dialog_destroyed)
 
         self.display_math_controller.set_active_display_dialog(self.live_display_dialog)
         self.live_display_dialog.show()

@@ -73,6 +73,7 @@ class CardResizeGrip(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             self._dragging = False
         super().mouseReleaseEvent(event)
+
 # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 13) ===
 class StructuresDisplayView(QDialog):
     """
@@ -89,14 +90,20 @@ class StructuresDisplayView(QDialog):
     GRID_SPACING = 4
 
     def __init__(
-        self,
-        active_mappings: dict,
-        view_definitions: dict,
-        is_unsaved: bool = False,
-        parent=None,
-        all_structures: dict = None
+            self,
+            active_mappings: dict,
+            view_definitions: dict,
+            is_unsaved: bool = False,
+            parent=None,
+            all_structures: dict = None
     ):
         super().__init__(parent)
+        self.setWindowFlags(
+            Qt.WindowType.Window
+            | Qt.WindowType.WindowMinimizeButtonHint
+            | Qt.WindowType.WindowMaximizeButtonHint
+            | Qt.WindowType.WindowCloseButtonHint
+        )
         self.setWindowTitle("Монитор декомпозиции структур данных")
 
         self.view_definitions = view_definitions
@@ -175,7 +182,8 @@ class StructuresDisplayView(QDialog):
         """Скрывает предупреждение о несохранённом шаблоне после сохранения конфигурации."""
         if hasattr(self, "unsaved_label"):
             self.unsaved_label.setVisible(False)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 13) ===
+
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 13) ===
     def _create_card_frame(
         self,
         title_text: str,

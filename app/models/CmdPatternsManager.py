@@ -20,6 +20,12 @@ class CmdPatternsManager:
         self.config_dir = base_dir / "Config"
         self.config_dir.mkdir(exist_ok=True)
 
+    def _get_file_path(self, protocol_name: str) -> pathlib.Path:
+        """Возвращает полный путь к JSON-файлу шаблонов команд для указанного протокола."""
+        if not protocol_name:
+            protocol_name = "Unknown"
+        return self.config_dir / f"{protocol_name}CmdPatterns.json"
+
     def load_patterns_names(self, protocol_name: str) -> list[str]:
         """Выбирает названия команд, игнорируя служебную секцию."""
         patterns = self._read_file(protocol_name)
@@ -57,9 +63,7 @@ class CmdPatternsManager:
         if not protocol_name:
             return
 
-        file_name = f"{protocol_name}CmdPatterns.json"
-        file_path = self.config_dir / file_name
-
+        file_path = self._get_file_path(protocol_name)
         patterns = self._read_file(protocol_name)
 
         if protocol_name == "Gels":
@@ -107,17 +111,14 @@ class CmdPatternsManager:
             result["src_addr"] = int(full_frame_bytes[1])
 
             if protocol_name == "IDS":
-                # HEAD: DST(1) + SRC(1) + LEN(2) + CMD(1) | TAIL: CRC(1)
                 if len(full_frame_bytes) >= 6:
                     result["cmd_code"] = int(full_frame_bytes[4])
                     result["payload_bytes"] = full_frame_bytes[5:-1]
             elif protocol_name == "Aps":
-                # HEAD: DST(1) + SRC(1) + LEN(2) + CMD(1) | TAIL: CRC(2)
                 if len(full_frame_bytes) >= 7:
                     result["cmd_code"] = int(full_frame_bytes[4])
                     result["payload_bytes"] = full_frame_bytes[5:-2]
             elif protocol_name in ("Gels", "Uni"):
-                # HEAD: DST(1) + SRC(1) + CMD(1) + LEN(2) | TAIL: CRC(1) + END(1)
                 if len(full_frame_bytes) >= 7:
                     result["cmd_code"] = int(full_frame_bytes[2])
                     result["payload_bytes"] = full_frame_bytes[5:-2]
@@ -152,12 +153,7 @@ class CmdPatternsManager:
     def save_pattern(
         self, protocol_name: str, pattern_name: str, raw_packet: bytes
     ) -> bool:
-        if not protocol_name:
-            protocol_name = "Unknown"
-
-        file_name = f"{protocol_name}CmdPatterns.json"
-        file_path = self.config_dir / file_name
-
+        file_path = self._get_file_path(protocol_name)
         patterns = self._read_file(protocol_name)
         patterns[pattern_name] = raw_packet.hex(" ").upper()
         sorted_patterns = self._sort_patterns_dict(patterns)
@@ -167,7 +163,7 @@ class CmdPatternsManager:
                 json.dump(sorted_patterns, f, ensure_ascii=False, indent=2)
             return True
         except Exception as e:
-            print(f"[CmdPatternsManager] Ошибка записи в {file_name}: {e}")
+            print(f"[CmdPatternsManager] Ошибка записи в {file_path.name}: {e}")
             return False
 
     def delete_patterns(
@@ -176,9 +172,7 @@ class CmdPatternsManager:
         if not protocol_name or not patterns_to_delete:
             return False
 
-        file_name = f"{protocol_name}CmdPatterns.json"
-        file_path = self.config_dir / file_name
-
+        file_path = self._get_file_path(protocol_name)
         patterns = self._read_file(protocol_name)
         for name in patterns_to_delete:
             if name in patterns:
@@ -195,8 +189,8 @@ class CmdPatternsManager:
 
     def generate_next_default_cmd_name(self, protocol_name: str) -> str:
         """
-        ИСПРАВЛЕНО: Сканирует сохраненные шаблоны команд в файле
-        {Protocol}CmdPatterns.json и вычисляет следующее имя TempX.
+        Сканирует сохраненные шаблоны команд в файле {Protocol}CmdPatterns.json
+        и вычисляет следующее имя TempX.
         """
         names = self.load_patterns_names(protocol_name)
         if not names:
@@ -220,8 +214,7 @@ class CmdPatternsManager:
     def _read_file(self, protocol_name: str) -> dict:
         if not protocol_name:
             return {}
-        file_name = f"{protocol_name}CmdPatterns.json"
-        file_path = self.config_dir / file_name
+        file_path = self._get_file_path(protocol_name)
 
         if not file_path.exists():
             return {}

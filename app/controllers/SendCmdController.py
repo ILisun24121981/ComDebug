@@ -108,8 +108,8 @@ class SendCmdController(QObject):
         )
         controller = ManageCmdPatternsController(dialog, self.patterns_manager, self.active_protocol)
 
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.configure_for_protocol(self.active_protocol)
+        dialog.exec()
+        self.configure_for_protocol(self.active_protocol)
 
     def handle_mode_change(self, is_saved_mode: bool):
         self.is_saved_mode_active = is_saved_mode
@@ -148,7 +148,7 @@ class SendCmdController(QObject):
 
         raw_cmd = data["cmd_code"]
         if isinstance(raw_cmd, (bytes, bytearray)) and len(raw_cmd) >= 5:
-            self.current_cmd_code = int(raw_cmd) if self.active_protocol == "Gels" else int(raw_cmd)
+            self.current_cmd_code = int(raw_cmd[2]) if self.active_protocol == "Gels" else int(raw_cmd[4])
         elif isinstance(raw_cmd, int):
             self.current_cmd_code = raw_cmd
         else:
