@@ -1,0 +1,8 @@
+{
+  "get_V2": {
+    "mappings": {
+      "Get_Status": "SatatusDecoded",
+      "Get_tech_param_V2": "PacketTechParam_V2_gamma16"
+    }
+  }
+}

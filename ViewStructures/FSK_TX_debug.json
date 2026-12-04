@@ -1,0 +1,62 @@
+{
+  "//_COMMENT_//": "Визуальное отображение пакета FSK (папка ViewStructures/)",
+  "Target_Structure": "FSK_TX_debug",
+  "TopBar": [
+    {
+      "source": "FSK_struct",	  
+      "label": "Тип пакета"
+    }
+  ],
+  "Cards": [
+    {
+      "label": "Последний пакет",
+	  "visible":false,
+      "show_mode": "always",	  
+      "items": [
+        {
+          "block": "sw_fsk"   		  
+        }
+      ]
+    },
+    {
+      "label": "Статус",
+	  "persistent": true,	  
+      "show_mode": "always",
+      "items": [
+        {
+          "bitfields_of": "Status",
+          "exclude": ["reserve"]
+        }
+      ]
+    },
+    {
+      "label": "Все параметры",
+      "show_mode": "always",
+      "persistent": true,
+      "items": [
+		{ "field": "LastCmd" },
+        { "field": "Inc_Cur" },
+        { "field": "Inc_Dem" },
+		{ "field": "Azm_Cur" },
+        { "field": "Azm_Dem" },
+        { "field": "TF_Dem" },
+        { "field": "Stearing_ratio" },
+        { "field": "Shock_Impact" },
+        { "field": "UT_RPM" },
+        { "field": "LT_RPM" },
+        { "field": "CC_RPM" },
+        { "field": "CU_RPM" },
+        { "field": "RMS_BHA_ACC" },
+        { "field": "PWM_AVG" },       
+        { "field": "G_total" },
+        { "field": "Gx" },
+        { "field": "B_total" },
+        { "field": "Gamma_Up" },
+        { "field": "Gamma_Down" },
+        { "field": "Gamma_Left" },
+        { "field": "Gamma_Right" },
+        { "field": "GammaAvg" }
+      ]
+    }
+  ]
+}

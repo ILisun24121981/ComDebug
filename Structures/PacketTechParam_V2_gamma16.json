@@ -1,0 +1,36 @@
+{
+  "Structure_Name": "PacketTechParam_V2_gamma16",
+  "Total_Size_Bytes": 45,
+  "Fields": [
+    { "name": "Status", "type": "uint32_t", "description": "Битовые поля статусов" },
+
+    { "name": "Inc_Cur", "type": "uint16_t", "description": "Текущий Инклинейшн (зенитный угол), 0.1°" },
+    { "name": "Azm_Cur", "type": "uint16_t", "description": "Текущий Азимут, 0.1°" },
+    { "name": "G_total", "type": "uint16_t", "description": "Текущее значение G, 0.1 mG" },
+    { "name": "Gx", "type": "int16_t", "description": "Показания акселерометра вдоль оси, 0.1 mG" },
+    { "name": "B_total", "type": "uint16_t", "description": "Текущее магнитное поле, 10 nT" },
+
+    { "name": "Inc_Dem", "type": "uint16_t", "description": "Целевой Инклинейшн (зенитный угол), 0.1°" },
+    { "name": "Azm_Dem", "type": "uint16_t", "description": "Целевой Азимут, 0.1°" },
+    { "name": "TF_Dem", "type": "uint8_t", "description": "Целевой Тулфейс (визир), 0.1°" },
+
+    { "name": "UT_RPM", "type": "uint16_t", "description": "Обороты верхнего генератора (об/мин)" },
+    { "name": "LT_RPM", "type": "uint16_t", "description": "Обороты нижнего генератора (об/мин)" },
+    { "name": "CC_RPM", "type": "int16_t", "description": "Обороты прибора / колонны (об/мин)" },
+    { "name": "CU_RPM", "type": "int16_t", "description": "Обороты модуля управления (об/мин)" },
+	
+	{ "name": "ShockImpact", "type": "uint16_t", "description": "Усредненный RMS шоков" },
+    { "name": "RMS_BHA_ACC", "type": "uint8_t", "description": "RMS вращательных ускорений КНБК" },
+	{ "name": "PWM_AVG", "type": "int8_t", "description": "Среднее значение PWM [%] (-100 ... 100)" },
+    { "name": "Stearing_ratio", "type": "uint8_t", "description": "Интенсивность достижения целей (%)" },
+    { "name": "LastCmd", "type": "uint8_t", "description": "Последняя принятая команда" },
+    { "name": "SigLevel", "type": "uint16_t", "description": "Уровень сигнала (инверсное усиление)" },
+
+
+    { "name": "Gamma_Up", "type": "uint16_t", "description": "Гамма верх" },
+    { "name": "Gamma_Right", "type": "uint16_t", "description": "Гамма право" },
+    { "name": "Gamma_Down", "type": "uint16_t", "description": "Гамма низ" },
+    { "name": "Gamma_Left", "type": "uint16_t", "description": "Гамма лево" },
+	{ "name": "Gamma_Avg", "type": "uint16_t", "description": "Гамма интегральная" }
+  ]
+}

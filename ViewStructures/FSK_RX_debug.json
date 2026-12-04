@@ -35,6 +35,7 @@
       "show_mode": "always",
       "persistent": true,
       "items": [
+		{ "field": "Status" },
         { "field": "LastCmd" },
         { "field": "Inc_Cur" },
         { "field": "Inc_Dem" },

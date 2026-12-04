@@ -1,0 +1,19 @@
+{
+  "FSK_RX_and_Telesystem_debug": {
+    "mappings": {
+      "Get_status_V2": "Status_V2",
+      "Get_TechV2": "PacketTechParam_V2_gamma16",
+      "RX_debug": "FSK_RX_debug"
+    }
+  },
+  "FSK_RX_debug": {
+    "mappings": {
+      "RX_debug": "FSK_RX_debug"
+    }
+  },
+  "FSK_TX_debug": {
+    "mappings": {
+      "TX_debug": "FSK_TX_debug"
+    }
+  }
+}

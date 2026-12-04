@@ -1,27 +1,11 @@
 {
   "//_COMMENT_//": "Визуальное отображение пакета Status_V2 (папка ViewStructures/)",
   "Target_Structure": "Status_V2",
-  "TopBar": [
-    {
-      "source": "CmdCounter",
-      "label": "Счётчик команд",
-      "format": "dec"
-    },
-    {
-      "source": "WorkMode",
-      "label": "Режим работы",
-      "format": "dec"
-    }
-  ],
   "Cards": [
     {
       "label": "Статус_OUT",
       "show_mode": "always",
       "items": [
-        { "field": "CmdCounter" },
-        { "field": "CuRpm" },
-        { "field": "LtRpm" },
-        { "field": "UtRpm" },
         { "field": "WorkMode" },
         { "field": "SteerMode" },
         { "field": "CcCalState" },
@@ -33,7 +17,11 @@
         { "field": "UtJam" },
         { "field": "LtJam" },
         { "field": "CuRpmBad" },
-        { "field": "PwmBad" }
+        { "field": "PwmBad" },
+        { "field": "CmdCounter" },
+        { "field": "CuRpm" },
+        { "field": "LtRpm" },
+        { "field": "UtRpm" }
       ]
     }
   ]

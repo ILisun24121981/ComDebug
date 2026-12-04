@@ -1,0 +1,22 @@
+{
+  "Structure_Name": "Status_V2",
+  "Total_Size_Bytes": 16,
+  "Fields": [
+    { "name": "CmdCounter", "type": "uint8_t", "description": "Счетчик команд (2 значащих бита)" },
+    { "name": "CuRpm", "type": "uint8_t", "description": "Интервал значений оборотов модуля (2 значащих бита)" },
+    { "name": "LtRpm", "type": "uint8_t", "description": "Интервал значений нижнего торкера (2 значащих бита)" },
+    { "name": "UtRpm", "type": "uint8_t", "description": "Интервал значений верхнего торкера (2 значащих бита)" },
+    { "name": "WorkMode", "type": "uint8_t", "description": "Режим работы (1 значащий бит)" },
+    { "name": "SteerMode", "type": "uint8_t", "description": "Режим бурения (1 значащий бит)" },
+    { "name": "CcCalState", "type": "uint8_t", "description": "Флаг выполнения калибровки датчика колонны (1 значащий бит)" },
+    { "name": "SteeringRatio", "type": "uint8_t", "description": "Интенсивность (2 значащих бита)" },
+    { "name": "TfSector", "type": "uint8_t", "description": "Сектор визира (2 значащих бита)" },
+    { "name": "ShockRisk", "type": "uint8_t", "description": "Шок риск (3 значащих бита)" },
+    { "name": "SsRms", "type": "uint8_t", "description": "Rms стик-слипов (3 значащих бита)" },
+    { "name": "Ss", "type": "uint8_t", "description": "Стик-слип (классический расчет) (2 значащих бита)" },
+    { "name": "UtJam", "type": "uint8_t", "description": "Флаг заклинивания верхнего торкера (1 значащий бит)" },
+    { "name": "LtJam", "type": "uint8_t", "description": "Флаг заклинивания нижнего торкера (1 значащий бит)" },
+    { "name": "CuRpmBad", "type": "uint8_t", "description": "Флаг проблем с оборотами модуля (1 значащий бит)" },
+    { "name": "PwmBad", "type": "uint8_t", "description": "Флаг некорректного ШИМ (1 значащий бит)" }
+  ]
+}

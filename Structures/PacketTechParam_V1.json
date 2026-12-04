@@ -1,0 +1,64 @@
+{
+  "Structure_Name": "PacketTechParam_V1",
+  "Total_Size_Bytes": 80,
+  "Fields": [
+    { "name": "status", "type": "uint32_t", "description": "Битовые поля статусов (Fsk::Status_t)" },
+    { "name": "Temp", "type": "int16_t", "description": "Температура (°C)" },
+
+    { "name": "Inc_Cur", "type": "uint16_t", "description": "Текущий Инклинейшн (зенитный угол), 0.1°" },
+    { "name": "Azm_Cur", "type": "uint16_t", "description": "Текущий Азимут, 0.1°" },
+    { "name": "TF_Cur", "type": "uint16_t", "description": "Текущий Тулфейс (визир), 0.1°" },
+    { "name": "G_total", "type": "uint16_t", "description": "Текущее значение G, 0.1 mG" },
+    { "name": "Gx", "type": "int16_t", "description": "Показания акселерометра вдоль оси прибора, 0.1 mG" },
+    { "name": "B_total", "type": "uint16_t", "description": "Текущее магнитное поле, 10 nT" },
+
+    { "name": "Inc_Dem", "type": "uint16_t", "description": "Целевой Инклинейшн (зенитный угол), 0.1°" },
+    { "name": "Azm_Dem", "type": "uint16_t", "description": "Целевой Азимут, 0.1°" },
+    { "name": "TF_Dem", "type": "uint16_t", "description": "Целевой Тулфейс (визир), 0.1°" },
+
+    { "name": "Mode", "type": "uint16_t", "description": "Активный режим + последняя команда (Fsk::OldMode_t)" },
+    { "name": "UT_RPM", "type": "uint16_t", "description": "Обороты верхнего генератора (об/мин)" },
+    { "name": "LT_RPM", "type": "uint16_t", "description": "Обороты нижнего генератора (об/мин)" },
+    { "name": "CC_RPM", "type": "int16_t", "description": "Обороты прибора / колонны (об/мин)" },
+    { "name": "CU_RPM", "type": "int16_t", "description": "Обороты модуля управления (об/мин)" },
+
+    { "name": "MaxAccSl", "type": "int16_t", "description": "Макс. ускорение проскальзывания (об/мин/сек)" },
+    { "name": "MaxAccSt", "type": "int16_t", "description": "Макс. ускорение заклинивания (об/мин/сек)" },
+    { "name": "MinCC_RPM", "type": "int16_t", "description": "Минимальные обороты прибора (об/мин)" },
+    { "name": "MaxCC_RPM", "type": "int16_t", "description": "Максимальные обороты прибора (об/мин)" },
+    { "name": "CoefStSl", "type": "uint8_t", "description": "Коэффициент Stick & Slip, 0.1%" },
+    { "name": "MeanStSlPeriod", "type": "uint8_t", "description": "Средний период Stick & Slip, 0.1 сек" },
+    { "name": "MeanStDuraion", "type": "uint8_t", "description": "Средняя длительность заклинивания, 0.1 сек" },
+
+    { "name": "Stearing_ratio", "type": "uint8_t", "description": "Интенсивность достижения целей (%)" },
+    { "name": "Stearing_ratio_horizon", "type": "uint8_t", "description": "Интенсивность достижения целей горизонт (%)" },
+
+    { "name": "ShockRisk", "type": "uint8_t", "description": "Шок риск [Код риска 0-15]" },
+    { "name": "MaxShocklevelGRMS", "type": "uint16_t", "description": "Максимальный уровень шока GRMS" },
+    { "name": "ShockMeanRms", "type": "uint16_t", "description": "Усредненный RMS шоков" },
+
+    { "name": "ShockLevelCountsRMS_0", "type": "uint16_t", "description": "Накопления ударных нагрузок RMS [0] (радиоканал)" },
+    { "name": "ShockLevelCountsRMS_1", "type": "uint16_t", "description": "Накопления ударных нагрузок RMS [1] (радиоканал)" },
+    { "name": "ShockLevelCountsRMS_2", "type": "uint16_t", "description": "Накопления ударных нагрузок RMS [2] (радиоканал)" },
+
+    { "name": "Reserve", "type": "uint16_t", "description": "Резервное поле" },
+    { "name": "LastCmd", "type": "uint8_t", "description": "Последняя принятая команда" },
+    { "name": "SigLevel", "type": "uint16_t", "description": "Уровень сигнала (инверсное усиление)" },
+    { "name": "GammaAvg", "type": "uint8_t", "description": "Гамма усредненная" },
+
+    { "name": "Gamma2_0", "type": "uint8_t", "description": "Гамма 2" },
+    { "name": "Gamma2_1", "type": "uint8_t", "description": "Гамма 2" },
+
+    { "name": "Gamma4_0", "type": "uint8_t", "description": "Гамма 4" },
+    { "name": "Gamma4_1", "type": "uint8_t", "description": "Гамма 4" },
+    { "name": "Gamma4_2", "type": "uint8_t", "description": "Гамма 4" },
+    { "name": "Gamma4_3", "type": "uint8_t", "description": "Гамма 4" },
+
+    { "name": "MaxShocklevelGAmp", "type": "uint16_t", "description": "Максимальный уровень шока GAmp" },
+
+    { "name": "ShockLevelCountsAmp_0", "type": "uint16_t", "description": "Накопления ударных нагрузок Amp [0] (радиоканал)" },
+    { "name": "ShockLevelCountsAmp_1", "type": "uint16_t", "description": "Накопления ударных нагрузок Amp [1] (радиоканал)" },
+    { "name": "ShockLevelCountsAmp_2", "type": "uint16_t", "description": "Накопления ударных нагрузок Amp [2] (радиоканал)" },
+    { "name": "ShockLevelCountsAmp_3", "type": "uint16_t", "description": "Накопления ударных нагрузок Amp [3] (радиоканал)" }
+  ]
+}

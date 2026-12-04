@@ -1,0 +1,39 @@
+{
+  "DefaultPattern": "FSK_RX_and_Telesystem_debug",
+  "FSK_RX_and_Telesystem_debug": {
+    "mode": "custom",
+    "global_interval_ms": 2000,
+    "chain_delay_ms": 5000,
+    "patterns": {
+      "Get_status_V2": {
+        "interval_ms": 2000
+      },
+      "Get_TechV2": {
+        "interval_ms": 2000
+      },
+      "RX_debug": {
+        "interval_ms": 200
+      }
+    }
+  },
+  "FSK_RX_debug": {
+    "mode": "custom",
+    "global_interval_ms": 2000,
+    "chain_delay_ms": 5000,
+    "patterns": {
+      "RX_debug": {
+        "interval_ms": 200
+      }
+    }
+  },
+  "FSK_TX_debug": {
+    "mode": "custom",
+    "global_interval_ms": 2000,
+    "chain_delay_ms": 5000,
+    "patterns": {
+      "TX_debug": {
+        "interval_ms": 1000
+      }
+    }
+  }
+}

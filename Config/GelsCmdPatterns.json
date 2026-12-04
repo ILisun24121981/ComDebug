@@ -1,0 +1,30 @@
+{
+  "__service_address__": {
+    "dst": "CA",
+    "src": "17"
+  },
+  "Echo": "CA 17 0D 05 00 01 02 03 04 05 C9 FF",
+  "Gamma2": "CA 17 1E 00 00 C9 FF",
+  "Gamma4": "CA 17 1D 00 00 B8 FF",
+  "Get_Memeory_Info": "CA 17 43 00 00 51 FF",
+  "Get_status_V2": "CA 17 2B 00 00 5C FF",
+  "Get_TechV1": "CA 17 1A 00 00 75 FF",
+  "Get_TechV2": "CA 17 2A 00 00 73 FF",
+  "GetDevId": "CA 17 09 00 00 06 FF",
+  "RX_debug": "CA 17 4F 00 00 EC FF",
+  "set_default_EN": "CA 17 65 01 00 01 74 FF",
+  "set_default_IDS": "CA 17 65 01 00 09 70 FF",
+  "set_default_Uni": "CA 17 65 01 00 07 77 FF",
+  "switch_to_En": "CA 17 99 09 00 01 00 00 00 00 00 00 00 00 FE FF",
+  "switch_to_IDS": "CA 17 99 09 00 09 00 00 00 00 00 00 00 00 36 FF",
+  "switch_to_Uni": "CA 17 99 09 00 07 00 00 00 00 00 00 00 00 A8 FF",
+  "TX_debug": "0D 18 4F 00 00 E1 FF",
+  "TX_power_OFF": "0D 18 10 00 00 27 FF",
+  "TX_power_ON": "0D 18 11 00 00 08 FF",
+  "TX_Set_Low_Threshold_400": "0D 18 07 04 00 90 01 00 00 3F FF",
+  "TX_Set_Up_Threshold_600": "0D 18 08 04 00 58 02 00 00 10 FF",
+  "TX_Set_UpThresold_1000": "0D 18 08 04 00 E8 03 00 00 34 FF",
+  "TX_switch_mode": "0D 18 51 00 00 00 FF",
+  "TX_switch_to _freq0": "0D 18 02 00 00 7B FF",
+  "TX_switch_to_freq1": "0D 18 01 00 00 0A FF"
+}

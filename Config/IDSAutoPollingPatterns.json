@@ -1,0 +1,49 @@
+{
+  "Temp1": {
+    "mode": "custom",
+    "global_interval_ms": 100,
+    "chain_delay_ms": 5000,
+    "patterns": {
+      "Temp1": {
+        "interval_ms": 100
+      },
+      "Temp2": {
+        "interval_ms": 100
+      },
+      "Temp3": {
+        "interval_ms": 100
+      },
+      "Temp4": {
+        "interval_ms": 100
+      },
+      "Temp5": {
+        "interval_ms": 100
+      },
+      "Temp6": {
+        "interval_ms": 100
+      },
+      "Temp7": {
+        "interval_ms": 100
+      },
+      "Temp8": {
+        "interval_ms": 100
+      },
+      "Temp9": {
+        "interval_ms": 100
+      },
+      "Temp10": {
+        "interval_ms": 100
+      },
+      "Temp11": {
+        "interval_ms": 100
+      },
+      "Temp12": {
+        "interval_ms": 100
+      },
+      "Temp13": {
+        "interval_ms": 100
+      }
+    }
+  },
+  "DefaultPattern": "Temp1"
+}

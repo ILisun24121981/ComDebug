@@ -1,0 +1,52 @@
+{
+  "//_COMMENT_//": "ЗАПОЛНИТЕ СТРУКТУРУ ДАННЫМИ В ФОРМАТЕ УКАЗАННОМ В ПРИМЕРЕ (ТИПЫ ДАННЫХ С)",
+  "Structure_Name": "Gamma",
+  "Total_Size_Bytes": 22,
+  "Fields": [
+    {
+      "name": "status_flags",
+      "type": "uint32_t",
+      "description": "Беззнаковое 32-битное целое Си (4 байта)"
+    },
+    {
+      "name": "temperature",
+      "type": "int16_t",
+      "description": "Знаковое 16-битное целое Си (2 байта)"
+    },
+    {
+      "name": "param_float",
+      "type": "float",
+      "description": "Число с плавающей точкой Си (4 байта)"
+    },
+    {
+      "name": "param_char",
+      "type": "char",
+      "description": "Символьный тип Си / знаковый байт (1 байт)"
+    },
+    {
+      "name": "param_uint8",
+      "type": "uint8_t",
+      "description": "Беззнаковый байт Си (1 байт)"
+    },
+    {
+      "name": "bitfield_stick",
+      "type": "uint8_t:3",
+      "description": "Произвольное битовое поле (3 бита из общего uint8_t)"
+    },
+    {
+      "name": "bitfield_slip",
+      "type": "uint8_t:5",
+      "description": "Произвольное битовое поле (оставшиеся 5 бит из того же uint8_t)"
+    },
+    {
+      "name": "custom_bit_1",
+      "type": "uint16_t:4",
+      "description": "Произвольное битовое поле (4 бита из контейнера uint16_t)"
+    },
+    {
+      "name": "custom_bit_2",
+      "type": "uint16_t:12",
+      "description": "Произвольное битовое поле (12 бит, заполняющие контейнер uint16_t)"
+    }
+  ]
+}

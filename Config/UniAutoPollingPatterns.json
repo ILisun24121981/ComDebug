@@ -1,0 +1,16 @@
+{
+  "DefaultPattern": "get_V2",
+  "get_V2": {
+    "mode": "fixed",
+    "global_interval_ms": 2000,
+    "chain_delay_ms": 5000,
+    "patterns": {
+      "Get_Status": {
+        "interval_ms": 2000
+      },
+      "Get_tech_param_V2": {
+        "interval_ms": 2000
+      }
+    }
+  }
+}
