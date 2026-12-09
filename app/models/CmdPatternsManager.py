@@ -1,4 +1,4 @@
-# === ФАЙЛ: app/models/CmdPatternsManager.py (ЦЕЛИКОМ) ===
+# === ФАЙЛ: app/models/CmdPatternsManager.py (ЧАСТЬ 1 ИЗ 2) ===
 import sys
 import json
 import pathlib
@@ -8,7 +8,7 @@ import re
 class CmdPatternsManager:
     """
     Модель управления шаблонами команд (MVC Model).
-    Инкапсулирует чтение, сохранение и бинарный разбор кадров.
+    Кеширует прочитанные шаблоны в оперативной памяти для исключения чтения диска на каждый пакет.
     """
 
     def __init__(self):
@@ -19,6 +19,20 @@ class CmdPatternsManager:
 
         self.config_dir = base_dir / "Config"
         self.config_dir.mkdir(exist_ok=True)
+
+        self._patterns_cache: dict[str, dict] = {}
+        self._extracted_cache: dict[tuple[str, str], dict] = {}
+
+    def invalidate_cache(self, protocol_name: str = None):
+        """Сбрасывает кеш шаблонов команд в оперативной памяти."""
+        if protocol_name:
+            self._patterns_cache.pop(protocol_name, None)
+            keys_to_del = [k for k in self._extracted_cache if k[0] == protocol_name]
+            for k in keys_to_del:
+                self._extracted_cache.pop(k, None)
+        else:
+            self._patterns_cache.clear()
+            self._extracted_cache.clear()
 
     def _get_file_path(self, protocol_name: str) -> pathlib.Path:
         """Возвращает полный путь к JSON-файлу шаблонов команд для указанного протокола."""
@@ -64,7 +78,7 @@ class CmdPatternsManager:
             return
 
         file_path = self._get_file_path(protocol_name)
-        patterns = self._read_file(protocol_name)
+        patterns = dict(self._read_file(protocol_name))
 
         if protocol_name == "Gels":
             service_block = {
@@ -85,12 +99,17 @@ class CmdPatternsManager:
         try:
             with open(file_path, "w", encoding="utf-8") as f:
                 json.dump(ordered, f, ensure_ascii=False, indent=2)
+            self._patterns_cache[protocol_name] = ordered
         except Exception as e:
             print(f"[CmdPatternsManager] Ошибка сохранения адресов: {e}")
-
+# === ФАЙЛ: app/models/CmdPatternsManager.py (ЧАСТЬ 2 ИЗ 2 — КОНЕЦ ФАЙЛА) ===
     def extract_pattern_data(
         self, protocol_name: str, pattern_name: str
     ) -> dict:
+        cache_key = (protocol_name, pattern_name)
+        if cache_key in self._extracted_cache:
+            return self._extracted_cache[cache_key]
+
         patterns = self._read_file(protocol_name)
         hex_string = patterns.get(pattern_name, "").replace(" ", "")
 
@@ -100,11 +119,13 @@ class CmdPatternsManager:
         }
 
         if not hex_string or pattern_name == "__service_address__":
+            self._extracted_cache[cache_key] = result
             return result
 
         try:
             full_frame_bytes = bytes.fromhex(hex_string)
             if len(full_frame_bytes) < 5:
+                self._extracted_cache[cache_key] = result
                 return result
 
             result["dst_addr"] = int(full_frame_bytes[0])
@@ -125,6 +146,7 @@ class CmdPatternsManager:
         except Exception as e:
             print(f"[CmdPatternsManager] Ошибка разбора кадра ({protocol_name}): {e}")
 
+        self._extracted_cache[cache_key] = result
         return result
 
     @staticmethod
@@ -154,13 +176,15 @@ class CmdPatternsManager:
         self, protocol_name: str, pattern_name: str, raw_packet: bytes
     ) -> bool:
         file_path = self._get_file_path(protocol_name)
-        patterns = self._read_file(protocol_name)
+        patterns = dict(self._read_file(protocol_name))
         patterns[pattern_name] = raw_packet.hex(" ").upper()
         sorted_patterns = self._sort_patterns_dict(patterns)
 
         try:
             with open(file_path, "w", encoding="utf-8") as f:
                 json.dump(sorted_patterns, f, ensure_ascii=False, indent=2)
+            self._patterns_cache[protocol_name] = sorted_patterns
+            self._extracted_cache.pop((protocol_name, pattern_name), None)
             return True
         except Exception as e:
             print(f"[CmdPatternsManager] Ошибка записи в {file_path.name}: {e}")
@@ -173,15 +197,17 @@ class CmdPatternsManager:
             return False
 
         file_path = self._get_file_path(protocol_name)
-        patterns = self._read_file(protocol_name)
+        patterns = dict(self._read_file(protocol_name))
         for name in patterns_to_delete:
             if name in patterns:
                 del patterns[name]
+                self._extracted_cache.pop((protocol_name, name), None)
         sorted_patterns = self._sort_patterns_dict(patterns)
 
         try:
             with open(file_path, "w", encoding="utf-8") as f:
                 json.dump(sorted_patterns, f, ensure_ascii=False, indent=2)
+            self._patterns_cache[protocol_name] = sorted_patterns
             return True
         except Exception as e:
             print(f"[CmdPatternsManager] Ошибка при удалении: {e}")
@@ -211,16 +237,21 @@ class CmdPatternsManager:
 
         return f"Temp{max_num + 1}"
 
-    def _read_file(self, protocol_name: str) -> dict:
+    def _read_file(self, protocol_name: str, force_reload: bool = False) -> dict:
         if not protocol_name:
             return {}
-        file_path = self._get_file_path(protocol_name)
+        if protocol_name in self._patterns_cache and not force_reload:
+            return self._patterns_cache[protocol_name]
 
+        file_path = self._get_file_path(protocol_name)
         if not file_path.exists():
+            self._patterns_cache[protocol_name] = {}
             return {}
 
         try:
             with open(file_path, "r", encoding="utf-8") as f:
-                return json.load(f)
+                loaded = json.load(f)
+                self._patterns_cache[protocol_name] = loaded
+                return loaded
         except Exception:
             return {}

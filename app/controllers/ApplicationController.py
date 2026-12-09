@@ -100,6 +100,8 @@ class ApplicationController(QObject):
         self.rx_buffer.clear()
         self.is_transaction_active = False
         self.current_transaction_id = 0
+        self.patterns_manager.invalidate_cache(protocol_name)
+        self.set_cmd_data_view_controller.cmd_view_manager.invalidate_cache()
         self.port_logger_controller.write_log(
             "sys", f"--- Канал связи открыт [{protocol_name}] ---"
         )

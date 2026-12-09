@@ -6,6 +6,7 @@
     {
       "name": "Status",
       "type": "uint32_t",
+      "color": "#E6F4EA",
       "description": "Параметры работы (последняя команда, режимы, шоки)",
       "bitfields": [
         {
@@ -13,52 +14,66 @@
           "id": "disc_vardata_flag",
           "offset": 15,
           "width": 1,
+          "color": "#E6F4EA",
           "values": {
-            "0": "techData",
-            "1": "Command"
+            "0": { "label": "techData", "color": "#E6F4EA" },
+            "1": { "label": "Command", "color": "#E6F4EA" }
           }
         },
         {
           "discriminator_id": "disc_vardata_flag",
           "Variants": {
             "0": [
-              { "name": "CmdCounter",
+              {
+                "name": "CmdCounter",
                 "offset": 0,
-                "width": 2
+                "width": 2,
+                "color": "#E6F4EA"
               },
-              { "name": "CuRpm",
+              {
+                "name": "CuRpm",
                 "offset": 2,
                 "width": 2,
+                "color": "#E6F4EA",
                 "values": {
-                  "0": "(-∞…-30) об/мин",
-                  "1": "[-30…80) об/мин",
-                  "2": "[80…160) об/мин ",
-                  "3": "[160…∞) об/мин"
+                  "0": { "label": "(-∞…-30) об/мин", "color": "#E6F4EA" },
+                  "1": { "label": "[-30…80) об/мин", "color": "#E6F4EA" },
+                  "2": { "label": "[80…160) об/мин ", "color": "#E6F4EA" },
+                  "3": { "label": "[160…∞) об/мин", "color": "#E6F4EA" }
                 }
               },
-              { "name": "LtRpm",
+              {
+                "name": "LtRpm",
                 "offset": 4,
                 "width": 2,
+                "color": "#E6F4EA",
                 "values": {
-                  "0": "[0…500) об/мин",
-                  "1": "[500…1000) об/мин",
-                  "2": "[1000 – 1500) об/мин",
-                  "3": "[1500…∞) об/мин"
+                  "0": { "label": "[0…500) об/мин", "color": "#E6F4EA" },
+                  "1": { "label": "[500…1000) об/мин", "color": "#E6F4EA" },
+                  "2": { "label": "[1000 – 1500) об/мин", "color": "#E6F4EA" },
+                  "3": { "label": "[1500…∞) об/мин", "color": "#E6F4EA" }
                 }
               },
-              { "name": "UtRpm",
+              {
+                "name": "UtRpm",
                 "offset": 6,
                 "width": 2,
+                "color": "#E6F4EA",
                 "values": {
-                  "0": "[0…500) об/мин",
-                  "1": "[500…1000) об/мин",
-                  "2": "[1000 – 1500) об/мин",
-                  "3": "[1500…∞) об/мин"
+                  "0": { "label": "[0…500) об/мин", "color": "#E6F4EA" },
+                  "1": { "label": "[500…1000) об/мин", "color": "#E6F4EA" },
+                  "2": { "label": "[1000 – 1500) об/мин", "color": "#E6F4EA" },
+                  "3": { "label": "[1500…∞) об/мин", "color": "#E6F4EA" }
                 }
               }
             ],
             "1": [
-              { "name": "LastCmd", "offset": 0, "width": 8 }
+              {
+                "name": "LastCmd",
+                "offset": 0,
+                "width": 8,
+                "color": "#E6F4EA"
+              }
             ]
           }
         },
@@ -66,91 +81,126 @@
           "name": "WorkMode",
           "offset": 8,
           "width": 1,
-          "values": { "0": "Служебный", "1": "Работа" }
+          "color": "#E6F4EA",
+          "values": {
+            "0": { "label": "Служебный", "color": "#E6F4EA" },
+            "1": { "label": "Работа", "color": "#E6F4EA" }
+          }
         },
         {
           "name": "SteerMode",
           "offset": 9,
           "width": 1,
-          "values": { "0": "ручное", "1": "круиз" }
+          "color": "#E6F4EA",
+          "values": {
+            "0": { "label": "ручное", "color": "#E6F4EA" },
+            "1": { "label": "круиз", "color": "#E6F4EA" }
+          }
         },
         {
           "name": "CcCalState",
           "offset": 10,
           "width": 1,
-          "values": { "0": "Ошибка", "1": "Норма" }
+          "color": "#E6F4EA",
+          "values": {
+            "0": { "label": "Ошибка", "color": "#E6F4EA" },
+            "1": { "label": "Норма", "color": "#E6F4EA" }
+          }
         },
         {
           "name": "SteeringRatio",
           "offset": 11,
           "width": 2,
+          "color": "#E6F4EA",
           "values": {
-            "0": "[0% …30 %]",
-            "1": "(30% …60 %]",
-            "2": "(60% …80 %]",
-            "3": "(80% …100 %]"
+            "0": { "label": "[0% …30 %]", "color": "#E6F4EA" },
+            "1": { "label": "(30% …60 %]", "color": "#E6F4EA" },
+            "2": { "label": "(60% …80 %]", "color": "#E6F4EA" },
+            "3": { "label": "(80% …100 %]", "color": "#E6F4EA" }
           }
         },
         {
           "name": "TfSector",
           "offset": 13,
           "width": 2,
+          "color": "#E6F4EA",
           "values": {
-            "0": "[315°…45°)",
-            "1": "[45°…135°)",
-            "2": "[135°… 225 °)",
-            "3": "[225°… 315 °)"
+            "0": { "label": "[315°…45°)", "color": "#E6F4EA" },
+            "1": { "label": "[45°…135°)", "color": "#E6F4EA" },
+            "2": { "label": "[135°… 225 °)", "color": "#E6F4EA" },
+            "3": { "label": "[225°… 315 °)", "color": "#E6F4EA" }
           }
         },
         {
           "name": "ShockRisk(0-7)",
           "offset": 16,
-          "width": 3
+          "width": 3,
+          "color": "#E6F4EA"
         },
         {
           "name": "SsRms(0-7)",
           "offset": 19,
-          "width": 3
+          "width": 3,
+          "color": "#E6F4EA"
         },
         {
           "name": "Ss(0-5)",
           "offset": 22,
-          "width": 2
+          "width": 2,
+          "color": "#E6F4EA"
         },
         {
           "name": "UtJam",
           "offset": 24,
           "width": 1,
-          "values": { "0": "Норма", "1": "Клин" }
+          "color": "#E6F4EA",
+          "values": {
+            "0": { "label": "Норма", "color": "#E6F4EA" },
+            "1": { "label": "Клин", "color": "#E6F4EA" }
+          }
         },
         {
           "name": "LtJam",
           "offset": 25,
           "width": 1,
-          "values": { "0": "Норма", "1": "Клин" }
+          "color": "#E6F4EA",
+          "values": {
+            "0": { "label": "Норма", "color": "#E6F4EA" },
+            "1": { "label": "Клин", "color": "#E6F4EA" }
+          }
         },
         {
           "name": "CuRpmBad",
           "offset": 26,
           "width": 1,
-          "values": { "0": "Норма", "1": "Ошибка" }
+          "color": "#E6F4EA",
+          "values": {
+            "0": { "label": "Норма", "color": "#E6F4EA" },
+            "1": { "label": "Ошибка", "color": "#E6F4EA" }
+          }
         },
         {
           "name": "PwmBad",
           "offset": 27,
           "width": 1,
-          "values": { "0": "Норма", "1": "Ошибка" }
+          "color": "#E6F4EA",
+          "values": {
+            "0": { "label": "Норма", "color": "#E6F4EA" },
+            "1": { "label": "Ошибка", "color": "#E6F4EA" }
+          }
         },
         {
           "name": "reserve",
           "offset": 28,
-          "width": 4
+          "width": 4,
+          "color": "#E6F4EA"
         }
       ]
     },
     {
       "name": "Inc_Cur",
       "type": "uint16_t",
+      "color": "#E6F4EA",
       "description": "Текущий Инклинейшн [0.1°/lsb] = зенитный угол (0...1800)"
     }
   ]

@@ -1,4 +1,4 @@
-# === ФАЙЛ: app/models/HistoryModel.py (ЦЕЛИКОМ) ===
+# === ФАЙЛ: app/models/HistoryModel.py (ЧАСТЬ 1 ИЗ 1 — ЦЕЛИКОМ) ===
 from collections import deque
 
 
@@ -127,6 +127,18 @@ class HistoryModel:
                 break
             result.append(seq_map.get(target_seq, None))
         return result
+
+    def clear_card(self, view_name: str, card_idx: int):
+        """Полностью очищает накопленную историю для конкретной карточки."""
+        self._persistent_buffers.pop((view_name, card_idx), None)
+
+        keys_to_remove = [
+            key for key in self._card_seq.keys()
+            if key[0] == view_name and key[1] == card_idx
+        ]
+        for key in keys_to_remove:
+            self._card_seq.pop(key, None)
+            self._card_frame_history.pop(key, None)
 
     def clear_all(self):
         self._persistent_buffers.clear()

@@ -465,7 +465,8 @@ class StructuresDisplayView(QDialog):
             or card_meta.get("all_data", False)
             or card_meta.get("keep_rows", False)
         )
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 5 ИЗ 15) ===
+
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 5 ИЗ 16) ===
     def _open_card_settings_menu(self, view_name: str, card_idx: int, anchor_btn: QPushButton):
         cards_list = self.cards_registry.get(view_name, [])
         if not (0 <= card_idx < len(cards_list)):
@@ -528,9 +529,12 @@ class StructuresDisplayView(QDialog):
         fmt_group.addButton(rb_hex)
         fmt_group.addButton(rb_bin)
 
-        rb_dec.toggled.connect(lambda ch: self._handle_card_format_toggle(view_name, card_idx, "dec") if ch else None)
-        rb_hex.toggled.connect(lambda ch: self._handle_card_format_toggle(view_name, card_idx, "hex") if ch else None)
-        rb_bin.toggled.connect(lambda ch: self._handle_card_format_toggle(view_name, card_idx, "bin") if ch else None)
+        rb_dec.toggled.connect(
+            lambda ch: self._handle_card_format_toggle(view_name, card_idx, "dec") if ch else None)
+        rb_hex.toggled.connect(
+            lambda ch: self._handle_card_format_toggle(view_name, card_idx, "hex") if ch else None)
+        rb_bin.toggled.connect(
+            lambda ch: self._handle_card_format_toggle(view_name, card_idx, "bin") if ch else None)
 
         fmt_layout.addWidget(rb_dec)
         fmt_layout.addWidget(rb_hex)
@@ -603,6 +607,19 @@ class StructuresDisplayView(QDialog):
         depth_row.addWidget(btn_m)
         depth_row.addWidget(lbl_d_val)
         depth_row.addWidget(btn_p)
+        depth_row.addSpacing(8)
+
+        btn_clear_hist = QPushButton("Очистить")
+        btn_clear_hist.setFixedHeight(20)
+        btn_clear_hist.setToolTip("Очистить накопленную историю значений этой карточки")
+        btn_clear_hist.setStyleSheet(
+            "QPushButton { border: 1px solid #D43F3A; border-radius: 2px; background-color: #FDECEA; "
+            "color: #B52B27; font-size: 11px; font-weight: bold; padding: 0px 8px; }"
+            "QPushButton:hover { background-color: #F9D6D3; }"
+        )
+        btn_clear_hist.clicked.connect(lambda: self._handle_card_clear_history(view_name, card_idx))
+        depth_row.addWidget(btn_clear_hist)
+
         depth_row.addStretch()
         hist_vbox.addLayout(depth_row)
 
@@ -630,7 +647,8 @@ class StructuresDisplayView(QDialog):
 
         pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft())
         menu.exec(pos)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 15) ===
+
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 15) ===
     @staticmethod
     def _clear_card_grids(card_ui: dict):
         ui = card_ui["ui_refs"]
@@ -1156,7 +1174,31 @@ class StructuresDisplayView(QDialog):
 
         visited.discard(struct_name)
         return all_fields, bf_by_parent, fields_by_block
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 11 ИЗ 15) ===
+
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 11 ИЗ 16) ===
+    @staticmethod
+    def _apply_view_item_override(base_meta: dict, override_meta: dict) -> dict:
+        """Накладывает переопределения из ViewStructures (description, color, values) поверх схемы."""
+        if not isinstance(override_meta, dict) or not override_meta:
+            return base_meta
+
+        merged = dict(base_meta)
+        if "description" in override_meta:
+            merged["description"] = str(override_meta.get("description") or "").strip()
+        if "color" in override_meta:
+            merged["color"] = str(override_meta.get("color") or "").strip()
+
+        if isinstance(override_meta.get("values"), dict):
+            ov_labels, ov_colors = StructuresDisplayView._parse_values_and_colors(override_meta["values"])
+            merged_labels = dict(base_meta.get("values_map", {}))
+            merged_labels.update(ov_labels)
+            merged_colors = dict(base_meta.get("values_colors", {}))
+            merged_colors.update(ov_colors)
+            merged["values_map"] = merged_labels
+            merged["values_colors"] = merged_colors
+
+        return merged
+
     def _build_initial_card_rows(self, card_meta: dict, target_struct_name: str = "") -> list[dict]:
         all_data = bool(card_meta.get("all_data", False))
         all_fields, bf_by_parent, fields_by_block = ([], {}, {})
@@ -1174,9 +1216,7 @@ class StructuresDisplayView(QDialog):
             if "field" in item:
                 f_name = str(item["field"]).strip()
                 disp = str(item.get("label") or f_name).strip()
-                f_meta = fields_map.get(f_name, {})
-                desc = str(item.get("description") or f_meta.get("description", "")).strip()
-                color = str(item.get("color") or f_meta.get("color", "")).strip()
+                f_meta = self._apply_view_item_override(fields_map.get(f_name, {}), item)
                 rk = f"fld_{idx}_{f_name}"
                 if rk not in seen_keys:
                     seen_keys.add(rk)
@@ -1184,8 +1224,8 @@ class StructuresDisplayView(QDialog):
                         "row_key": rk,
                         "param_name": f_name,
                         "display_label": disp,
-                        "description": desc,
-                        "color": color,
+                        "description": f_meta.get("description", ""),
+                        "color": f_meta.get("color", ""),
                         "value": None,
                         "type": f_meta.get("type", "uint32_t"),
                         "values_map": f_meta.get("values_map", {}),
@@ -1196,10 +1236,12 @@ class StructuresDisplayView(QDialog):
             elif all_data and "bitfields_of" in item:
                 parent_name = str(item["bitfields_of"]).strip()
                 exclude_set = set(item.get("exclude", []))
-                for bf_info in bf_by_parent.get(parent_name, []):
-                    bf_name = bf_info["name"]
+                overrides_map = item.get("overrides", {}) if isinstance(item.get("overrides"), dict) else {}
+                for bf_raw in bf_by_parent.get(parent_name, []):
+                    bf_name = bf_raw["name"]
                     if bf_name in exclude_set:
                         continue
+                    bf_info = self._apply_view_item_override(bf_raw, overrides_map.get(bf_name, {}))
                     rk = f"bf_{idx}_{parent_name}_{bf_name}"
                     if rk not in seen_keys:
                         seen_keys.add(rk)
@@ -1219,10 +1261,12 @@ class StructuresDisplayView(QDialog):
             elif all_data and "block" in item:
                 block_id = str(item["block"]).strip()
                 exclude_set = set(item.get("exclude", []))
-                for f_info in fields_by_block.get(block_id, []):
-                    f_name = f_info["name"]
+                overrides_map = item.get("overrides", {}) if isinstance(item.get("overrides"), dict) else {}
+                for f_raw in fields_by_block.get(block_id, []):
+                    f_name = f_raw["name"]
                     if f_name in exclude_set:
                         continue
+                    f_info = self._apply_view_item_override(f_raw, overrides_map.get(f_name, {}))
                     rk = f"blk_{idx}_{block_id}_{f_name}"
                     if rk not in seen_keys:
                         seen_keys.add(rk)
@@ -1240,7 +1284,8 @@ class StructuresDisplayView(QDialog):
                         })
 
         return rows
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 12 ИЗ 16) ===
+
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 12 ИЗ 16) ===
     @staticmethod
     def _resolve_card_rows_from_data(card_meta: dict, unpacked_data: dict) -> list[dict]:
         items_dict = unpacked_data.get("items", {})
@@ -1255,16 +1300,14 @@ class StructuresDisplayView(QDialog):
             if "field" in item:
                 f_name = str(item["field"]).strip()
                 if f_name in items_dict:
-                    f_info = items_dict[f_name]
+                    f_info = StructuresDisplayView._apply_view_item_override(items_dict[f_name], item)
                     disp = str(item.get("label") or f_info.get("name") or f_name).strip()
-                    desc = str(item.get("description") or f_info.get("description", "")).strip()
-                    color = str(item.get("color") or f_info.get("color", "")).strip()
                     rows.append({
                         "row_key": f"fld_{idx}_{f_name}",
                         "param_name": f_name,
                         "display_label": disp,
-                        "description": desc,
-                        "color": color,
+                        "description": f_info.get("description", ""),
+                        "color": f_info.get("color", ""),
                         "value": f_info["value"],
                         "type": f_info["type"],
                         "values_map": f_info.get("values_map", {}),
@@ -1275,11 +1318,15 @@ class StructuresDisplayView(QDialog):
             elif "bitfields_of" in item:
                 parent_name = str(item["bitfields_of"]).strip()
                 exclude_set = set(item.get("exclude", []))
+                overrides_map = item.get("overrides", {}) if isinstance(item.get("overrides"), dict) else {}
                 if parent_name in bitfields_dict:
-                    for bf_info in bitfields_dict[parent_name]:
-                        bf_name = bf_info["name"]
+                    for bf_raw in bitfields_dict[parent_name]:
+                        bf_name = bf_raw["name"]
                         if bf_name in exclude_set:
                             continue
+                        bf_info = StructuresDisplayView._apply_view_item_override(
+                            bf_raw, overrides_map.get(bf_name, {})
+                        )
                         rows.append({
                             "row_key": f"bf_{idx}_{parent_name}_{bf_name}",
                             "param_name": bf_name,
@@ -1296,11 +1343,15 @@ class StructuresDisplayView(QDialog):
             elif "block" in item:
                 block_id = str(item["block"]).strip()
                 exclude_set = set(item.get("exclude", []))
+                overrides_map = item.get("overrides", {}) if isinstance(item.get("overrides"), dict) else {}
                 if block_id in blocks_dict:
-                    for f_info in blocks_dict[block_id].get("fields", []):
-                        f_name = f_info["name"]
+                    for f_raw in blocks_dict[block_id].get("fields", []):
+                        f_name = f_raw["name"]
                         if f_name in exclude_set:
                             continue
+                        f_info = StructuresDisplayView._apply_view_item_override(
+                            f_raw, overrides_map.get(f_name, {})
+                        )
                         rows.append({
                             "row_key": f"blk_{idx}_{block_id}_{f_name}",
                             "param_name": f_name,
@@ -1315,7 +1366,8 @@ class StructuresDisplayView(QDialog):
                         })
 
         return rows
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 13 ИЗ 16) ===
+
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 13 ИЗ 16) ===
     def _adjust_window_size(self):
         visible_widths = []
         for card_ui in self._ordered_cards:
@@ -1391,7 +1443,36 @@ class StructuresDisplayView(QDialog):
             card_ui["row_labels_map"] = row_labels_map
 
             self._render_card_values(view_name, card_ui)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 14 ИЗ 16) ===
+
+    def _handle_card_clear_history(self, view_name: str, card_idx: int):
+        """Очищает историю выбранной карточки и сбрасывает отображаемые значения в '—'."""
+        cards_list = self.cards_registry.get(view_name, [])
+        if not (0 <= card_idx < len(cards_list)):
+            return
+        card_ui = cards_list[card_idx]
+
+        if self.history_model:
+            self.history_model.clear_card(view_name, card_idx)
+
+        view_meta = self.view_definitions.get(view_name, {})
+        target_struct_name = view_meta.get("target_structure") or view_name
+        reset_rows = self._build_initial_card_rows(card_ui["meta"], target_struct_name)
+
+        depth = card_ui.get("history_depth", 1)
+        sync_enabled = bool(card_ui.get("sync_history", False))
+
+        self._clear_card_grids(card_ui)
+        inputs_map, label_widgets, row_labels_map = self._populate_grid_rows(
+            card_ui["ui_refs"], reset_rows, depth, sync_enabled
+        )
+        card_ui["inputs"] = inputs_map
+        card_ui["label_widgets"] = label_widgets
+        card_ui["row_labels_map"] = row_labels_map
+        card_ui["last_rows"] = reset_rows
+
+        self._render_card_values(view_name, card_ui)
+
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 14 ИЗ 16) ===
     @staticmethod
     def _get_card_branch_key(card_meta: dict, rows: list[dict]) -> tuple:
         has_block = any(isinstance(it, dict) and "block" in it for it in card_meta.get("items", []))

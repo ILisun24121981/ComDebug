@@ -9,6 +9,7 @@ class CmdViewManager:
     """
     Модель управления картой соответствий команд, бинарными структурами (Structures/)
     и визуальными представлениями (ViewStructures/).
+    Хранит загруженные схемы и маппинги в оперативной памяти (RAM).
     """
 
     def __init__(self):
@@ -26,13 +27,27 @@ class CmdViewManager:
         self.view_structs_dir = base_dir / "ViewStructures"
         self.view_structs_dir.mkdir(exist_ok=True)
 
+        self._structures_cache: dict | None = None
+        self._views_cache: dict | None = None
+        self._mappings_cache: dict[str, dict] = {}
+
+    def invalidate_cache(self):
+        """Сбрасывает кеш в оперативной памяти (при следующем обращении файлы перечитаются с диска)."""
+        self._structures_cache = None
+        self._views_cache = None
+        self._mappings_cache.clear()
+
     def _get_file_path(self, protocol_name: str) -> pathlib.Path:
         return self.mappings_dir / f"{protocol_name}CmdViewMappings.json"
 
-    def load_available_binary_structures(self) -> dict:
-        """Сканирует папку Structures/ и парсит описания бинарных протоколов."""
+    def load_available_binary_structures(self, force_reload: bool = False) -> dict:
+        """Возвращает описания бинарных протоколов из RAM (или считывает папку Structures/ при первом вызове)."""
+        if self._structures_cache is not None and not force_reload:
+            return self._structures_cache
+
         available_structs = {}
         if not self.structures_dir.exists():
+            self._structures_cache = available_structs
             return available_structs
 
         for file_path in self.structures_dir.glob("*.json"):
@@ -57,12 +72,17 @@ class CmdViewManager:
                     "fields": data.get("Fields", [])
                 }
 
+        self._structures_cache = available_structs
         return available_structs
 
-    def load_available_view_structures(self) -> dict:
-        """Сканирует папку ViewStructures/ и парсит визуальные раскладки (TopBar и Cards)."""
+    def load_available_view_structures(self, force_reload: bool = False) -> dict:
+        """Возвращает визуальные раскладки из RAM (или считывает папку ViewStructures/ при первом вызове)."""
+        if self._views_cache is not None and not force_reload:
+            return self._views_cache
+
         available_views = {}
         if not self.view_structs_dir.exists():
+            self._views_cache = available_views
             return available_views
 
         for file_path in self.view_structs_dir.glob("*.json"):
@@ -82,6 +102,7 @@ class CmdViewManager:
                 "raw_data": data
             }
 
+        self._views_cache = available_views
         return available_views
 
     def load_pattern_names(self, protocol_name: str) -> list[str]:
@@ -90,7 +111,7 @@ class CmdViewManager:
         return list(data.keys())
 
     def load_pattern_config(self, protocol_name: str, name: str) -> dict:
-        """Вычитывает конкретную конфигурацию маппингов по имени."""
+        """Вычитывает конкретную конфигурацию маппингов по имени из RAM."""
         data = self._read_file(protocol_name)
         return data.get(name, {})
 
@@ -110,18 +131,26 @@ class CmdViewManager:
     def save_pattern(self, protocol_name: str, name: str, config: dict) -> bool:
         if not protocol_name or not name:
             return False
-        data = self._read_file(protocol_name)
+        data = dict(self._read_file(protocol_name))
         data[name] = config
-        return self._write_file(protocol_name, self._sort_patterns_dict(data))
+        sorted_data = self._sort_patterns_dict(data)
+        if self._write_file(protocol_name, sorted_data):
+            self._mappings_cache[protocol_name] = sorted_data
+            return True
+        return False
 
     def delete_patterns(self, protocol_name: str, names: list[str]) -> bool:
         if not protocol_name or not names:
             return False
-        data = self._read_file(protocol_name)
+        data = dict(self._read_file(protocol_name))
         for name in names:
             if name in data:
                 del data[name]
-        return self._write_file(protocol_name, self._sort_patterns_dict(data))
+        sorted_data = self._sort_patterns_dict(data)
+        if self._write_file(protocol_name, sorted_data):
+            self._mappings_cache[protocol_name] = sorted_data
+            return True
+        return False
 
     def generate_next_default_name(self, protocol_name: str) -> str:
         names = self.load_pattern_names(protocol_name)
@@ -139,15 +168,21 @@ class CmdViewManager:
 
         return "Temp1" if max_num == 0 else f"Temp{max_num + 1}"
 
-    def _read_file(self, protocol_name: str) -> dict:
+    def _read_file(self, protocol_name: str, force_reload: bool = False) -> dict:
         if not protocol_name:
             return {}
+        if protocol_name in self._mappings_cache and not force_reload:
+            return self._mappings_cache[protocol_name]
+
         file_path = self._get_file_path(protocol_name)
         if not file_path.exists():
+            self._mappings_cache[protocol_name] = {}
             return {}
         try:
             with open(file_path, "r", encoding="utf-8") as f:
-                return json.load(f)
+                loaded = json.load(f)
+                self._mappings_cache[protocol_name] = loaded
+                return loaded
         except Exception:
             return {}
 
@@ -314,6 +349,7 @@ class CmdViewManager:
         try:
             with open(bin_path, "w", encoding="utf-8") as f:
                 json.dump(binary_template, f, ensure_ascii=False, indent=2)
+            self._structures_cache = None
             self._reveal_file_in_explorer(bin_path)
             return True, str(bin_path)
         except Exception as e:
@@ -364,6 +400,7 @@ class CmdViewManager:
         try:
             with open(view_path, "w", encoding="utf-8") as f:
                 json.dump(view_template, f, ensure_ascii=False, indent=2)
+            self._views_cache = None
             self._reveal_file_in_explorer(view_path)
             return True, str(view_path)
         except Exception as e:
@@ -382,6 +419,8 @@ class CmdViewManager:
                     deleted_any = True
                 except Exception as e:
                     print(f"[CmdViewManager] Ошибка удаления {file_path.name}: {e}")
+        if deleted_any:
+            self._structures_cache = None
         return deleted_any
 
     def delete_view_structures(self, names: list[str]) -> bool:
@@ -397,4 +436,6 @@ class CmdViewManager:
                     deleted_any = True
                 except Exception as e:
                     print(f"[CmdViewManager] Ошибка удаления {file_path.name}: {e}")
+        if deleted_any:
+            self._views_cache = None
         return deleted_any
