@@ -1,5 +1,5 @@
 {
-  "DefaultPattern": "FSK_RX_and_Telesystem_debug",
+  "DefaultPattern": "FSK_TX_debug",
   "FSK_RX_and_Telesystem_debug": {
     "mode": "custom",
     "global_interval_ms": 2000,

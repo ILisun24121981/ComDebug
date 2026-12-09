@@ -1,4 +1,4 @@
-# === ФАЙЛ: app/controllers/StructuresDisplayController.py (ЦЕЛИКОМ) ===
+# === ФАЙЛ: app/controllers/StructuresDisplayController.py (ЧАСТЬ 1 ИЗ 1 — ЦЕЛИКОМ) ===
 from PyQt6.QtCore import QObject, pyqtSignal
 from app.models.BinaryStructureParser import BinaryStructureParser
 from app.models.HistoryModel import HistoryModel
@@ -44,7 +44,8 @@ class StructuresDisplayController(QObject):
         current_pattern_name: str,
         command_code: int,
         payload_bytes: bytes,
-        override_config: dict = None
+        override_config: dict = None,
+        sent_cmd_name: str = ""
     ):
         """Находит View-описание для команды, распаковывает Target_Structure и обновляет GUI."""
         if override_config is not None:
@@ -57,14 +58,17 @@ class StructuresDisplayController(QObject):
         active_mappings = config.get("mappings", {})
 
         target_cmd_name = None
-        patterns = self.patterns_manager._read_file(active_proto)
-        for p_name in patterns.keys():
-            if p_name == "__service_address__":
-                continue
-            frame_data = self.patterns_manager.extract_pattern_data(active_proto, p_name)
-            if frame_data.get("cmd_code") == command_code:
-                target_cmd_name = p_name
-                break
+        if sent_cmd_name and sent_cmd_name in active_mappings:
+            target_cmd_name = sent_cmd_name
+        else:
+            patterns = self.patterns_manager._read_file(active_proto)
+            for p_name in patterns.keys():
+                if p_name == "__service_address__":
+                    continue
+                frame_data = self.patterns_manager.extract_pattern_data(active_proto, p_name)
+                if frame_data.get("cmd_code") == command_code and p_name in active_mappings:
+                    target_cmd_name = p_name
+                    break
 
         if not target_cmd_name or target_cmd_name not in active_mappings:
             return

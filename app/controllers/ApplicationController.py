@@ -1,4 +1,4 @@
-# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 1 ИЗ 8) ===
+# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 1 ИЗ 6) ===
 import struct
 from typing import Optional
 from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, QTimer, Qt
@@ -38,7 +38,7 @@ class ApplicationController(QObject):
         self.global_timeout_timer.timeout.connect(
             self._handle_global_transaction_timeout_event
         )
-# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 2 ИЗ 8) ===
+
         self.com_port_controller = ComPortController(
             config_manager=self.config_manager,
             view=self.main_window.com_port_view
@@ -95,7 +95,7 @@ class ApplicationController(QObject):
         self.com_port_controller.model.error_occurred.connect(self.handle_hardware_connection_error)
 
         self.main_window.root_controller = self
-# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 3 ИЗ 8) ===
+# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 2 ИЗ 6) ===
     def handle_session_start(self, protocol_name: str):
         self.rx_buffer.clear()
         self.is_transaction_active = False
@@ -138,7 +138,7 @@ class ApplicationController(QObject):
             self.data_parsed_signal.disconnect()
         except TypeError:
             pass
-# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 4 ИЗ 8) ===
+
         if self.ids_panel_controller:
             try:
                 self.ids_panel_controller.send_request_signal.disconnect(
@@ -173,7 +173,7 @@ class ApplicationController(QObject):
         self.port_logger_controller.write_log(
             "sys", "--- Физический канал связи закрыт пользователем ---"
         )
-
+# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 3 ИЗ 6) ===
     @pyqtSlot(str)
     def handle_hardware_connection_error(self, reason_text: str):
         """Вызывается автоматически при критическом сбое порта (выдергивании USB)."""
@@ -225,7 +225,7 @@ class ApplicationController(QObject):
 
         self.main_window.show_default_left_interface()
         self.com_port_controller.model.close_port()
-# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 5 ИЗ 8) ===
+
     def _start_global_timeout_timer(self):
         self.global_timeout_timer.stop()
         self.is_transaction_active = True
@@ -243,6 +243,21 @@ class ApplicationController(QObject):
             self.port_logger_controller.write_log("err", "Таймаут ответа (1500 мс)")
             if self.auto_polling_controller.is_running:
                 self.auto_polling_controller.schedule_next_step()
+# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 4 ИЗ 6) ===
+    def _get_current_dispatched_command_meta(self, active_proto: str) -> tuple[str, int]:
+        """Возвращает (имя_шаблона_команды, код_команды) последнего отправленного запроса."""
+        if self.auto_polling_controller.is_running:
+            cmd_name = self.auto_polling_controller.last_dispatched_command_name
+            if cmd_name:
+                frame_data = self.patterns_manager.extract_pattern_data(active_proto, cmd_name)
+                return cmd_name, frame_data.get("cmd_code", 0x00)
+            return "", 0x00
+
+        if self.send_cmd_controller.is_saved_mode_active:
+            cmd_name = self.send_cmd_view.pattern_combobox.currentText()
+            return cmd_name, self.send_cmd_controller.current_cmd_code
+
+        return "", self.send_cmd_controller.current_cmd_code
 
     @pyqtSlot(bytes)
     def handle_incoming_bytes(self, raw_bytes: bytes):
@@ -286,28 +301,20 @@ class ApplicationController(QObject):
                 if frame.get("is_valid", False):
                     self.is_transaction_active = False
                     self.global_timeout_timer.stop()
-
-                    sent_cmd = 0x00
-                    if self.auto_polling_controller.is_running:
-                        cmd_name = self.auto_polling_controller.last_dispatched_command_name
-                        if cmd_name:
-                            frame_data = self.patterns_manager.extract_pattern_data(active_proto, cmd_name)
-                            sent_cmd = frame_data.get("cmd_code", 0x00)
-                    else:
-                        sent_cmd = self.send_cmd_controller.current_cmd_code
-
+                    sent_cmd_name, sent_cmd = self._get_current_dispatched_command_meta(active_proto)
                     try:
                         self._dispatch_payload_to_structures_display(
                             active_proto=active_proto,
                             sent_cmd=sent_cmd,
-                            payload_bytes=frame.get("payload", b"")
+                            payload_bytes=frame.get("payload", b""),
+                            sent_cmd_name=sent_cmd_name
                         )
                     except Exception as e:
                         self.port_logger_controller.write_log("err", f"Ошибка отображения данных: {e}")
 
                     if self.auto_polling_controller.is_running:
                         self.auto_polling_controller.schedule_next_step()
-# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 6 ИЗ 8) ===
+
         elif active_proto == "Aps" and self.aps_protocol_instance:
             while True:
                 frame = self.aps_protocol_instance.parse_stream(self.rx_buffer)
@@ -320,21 +327,13 @@ class ApplicationController(QObject):
                 if frame.get("is_valid", False):
                     self.is_transaction_active = False
                     self.global_timeout_timer.stop()
-
-                    sent_cmd = 0x00
-                    if self.auto_polling_controller.is_running:
-                        cmd_name = self.auto_polling_controller.last_dispatched_command_name
-                        if cmd_name:
-                            frame_data = self.patterns_manager.extract_pattern_data(active_proto, cmd_name)
-                            sent_cmd = frame_data.get("cmd_code", 0x00)
-                    else:
-                        sent_cmd = self.send_cmd_controller.current_cmd_code
-
+                    sent_cmd_name, sent_cmd = self._get_current_dispatched_command_meta(active_proto)
                     try:
                         self._dispatch_payload_to_structures_display(
                             active_proto=active_proto,
                             sent_cmd=sent_cmd,
-                            payload_bytes=frame.get("payload", b"")
+                            payload_bytes=frame.get("payload", b""),
+                            sent_cmd_name=sent_cmd_name
                         )
                     except Exception as e:
                         self.port_logger_controller.write_log("err", f"Ошибка отображения данных: {e}")
@@ -354,28 +353,20 @@ class ApplicationController(QObject):
                 if frame.get("is_valid", False):
                     self.is_transaction_active = False
                     self.global_timeout_timer.stop()
-
-                    sent_cmd = 0x00
-                    if self.auto_polling_controller.is_running:
-                        cmd_name = self.auto_polling_controller.last_dispatched_command_name
-                        if cmd_name:
-                            frame_data = self.patterns_manager.extract_pattern_data(active_proto, cmd_name)
-                            sent_cmd = frame_data.get("cmd_code", 0x00)
-                    else:
-                        sent_cmd = self.send_cmd_controller.current_cmd_code
-
+                    sent_cmd_name, sent_cmd = self._get_current_dispatched_command_meta(active_proto)
                     try:
                         self._dispatch_payload_to_structures_display(
                             active_proto=active_proto,
                             sent_cmd=sent_cmd,
-                            payload_bytes=frame.get("payload", b"")
+                            payload_bytes=frame.get("payload", b""),
+                            sent_cmd_name=sent_cmd_name
                         )
                     except Exception as e:
                         self.port_logger_controller.write_log("err", f"Ошибка отображения данных: {e}")
 
                     if self.auto_polling_controller.is_running:
                         self.auto_polling_controller.schedule_next_step()
-# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 7 ИЗ 8) ===
+# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 5 ИЗ 6) ===
     def handle_manual_command_dispatch(self, dst_addr: int, src_addr: int, command_code: int, payload: bytes):
         if not self.com_port_controller.model.is_connected():
             self.main_window.com_port_view.show_error("Ошибка", "Порт закрыт.")
@@ -443,7 +434,7 @@ class ApplicationController(QObject):
         if save_controller.execute_save(proto, full_packet):
             saved_name = save_view.get_pattern_name()
             self.send_cmd_controller.sync_patterns_after_save(proto, saved_name)
-# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 8 ИЗ 8 — КОНЕЦ ФАЙЛА) ===
+# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 6 ИЗ 6 — КОНЕЦ ФАЙЛА) ===
     def process_ids_panel_pattern_save(self, selected_ids: list):
         if not self.ids_protocol_instance:
             return
@@ -536,7 +527,13 @@ class ApplicationController(QObject):
     def handle_auto_polling_dispatch(self, pattern_name: str):
         self.send_saved_command_by_name(pattern_name)
 
-    def _dispatch_payload_to_structures_display(self, active_proto: str, sent_cmd: int, payload_bytes: bytes):
+    def _dispatch_payload_to_structures_display(
+        self,
+        active_proto: str,
+        sent_cmd: int,
+        payload_bytes: bytes,
+        sent_cmd_name: str = ""
+    ):
         panel = self.main_window.cmd_data_view_pannel
         is_unsaved = panel.radio_new.isChecked() or panel.input_pattern_name.isVisible()
 
@@ -552,5 +549,6 @@ class ApplicationController(QObject):
             current_pattern_name=current_mapping_name,
             command_code=sent_cmd,
             payload_bytes=payload_bytes,
-            override_config=override_cfg
+            override_config=override_cfg,
+            sent_cmd_name=sent_cmd_name
         )

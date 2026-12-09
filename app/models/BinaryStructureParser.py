@@ -3,7 +3,6 @@ import copy
 import struct
 import re
 
-
 class BinaryStructureParser:
     """
     Чистый бинарный парсер структур данных Си (без зависимостей от GUI).
@@ -33,16 +32,35 @@ class BinaryStructureParser:
         return int(s)
 
     @classmethod
-    def normalize_values_map(cls, raw_values: dict) -> dict[int, str]:
+    def normalize_values_and_colors(cls, raw_values: dict) -> tuple[dict[int, str], dict[int, str]]:
+        """
+        Разбирает словарь values. Поддерживает как простые строки {"0": "Норма"},
+        так и объекты с цветом {"1": {"label": "Авария", "color": "#FDECEA"}}.
+        """
         if not isinstance(raw_values, dict):
-            return {}
-        normalized = {}
-        for k, label in raw_values.items():
+            return {}, {}
+        labels_map = {}
+        colors_map = {}
+        for k, entry in raw_values.items():
             try:
-                normalized[cls.parse_int_key(k)] = str(label)
+                int_k = cls.parse_int_key(k)
             except ValueError:
                 continue
-        return normalized
+
+            if isinstance(entry, dict):
+                if "label" in entry and entry["label"] is not None:
+                    labels_map[int_k] = str(entry["label"])
+                color_val = str(entry.get("color", "")).strip()
+                if color_val:
+                    colors_map[int_k] = color_val
+            else:
+                labels_map[int_k] = str(entry)
+        return labels_map, colors_map
+
+    @classmethod
+    def normalize_values_map(cls, raw_values: dict) -> dict[int, str]:
+        labels_map, _ = cls.normalize_values_and_colors(raw_values)
+        return labels_map
 
     @classmethod
     def _apply_bitfields_overrides(cls, bitfields_list: list, bf_overrides: dict):
@@ -124,8 +142,9 @@ class BinaryStructureParser:
             bf_name = bf.get("name", "bit_field")
             bf_offset = int(bf.get("offset", 0))
             bf_width = int(bf.get("width", 1))
-            bf_values = self.normalize_values_map(bf.get("values", {}))
+            bf_values, bf_val_colors = self.normalize_values_and_colors(bf.get("values", {}))
             bf_desc = str(bf.get("description", "")).strip()
+            bf_color = str(bf.get("color", "")).strip()
 
             mask = (1 << bf_width) - 1
             bf_val = int((container_val >> bf_offset) & mask)
@@ -139,6 +158,8 @@ class BinaryStructureParser:
                 "type": f"bitfield:{bf_width}",
                 "value": bf_val,
                 "values_map": bf_values,
+                "values_colors": bf_val_colors,
+                "color": bf_color,
                 "matched_label": bf_values.get(bf_val, ""),
                 "description": bf_desc
             }
@@ -173,7 +194,8 @@ class BinaryStructureParser:
             f_name = field.get("name", "Unknown")
             f_id = field.get("id")
             f_desc = str(field.get("description", "")).strip()
-            values_map = self.normalize_values_map(field.get("values", {}))
+            f_color = str(field.get("color", "")).strip()
+            values_map, values_colors = self.normalize_values_and_colors(field.get("values", {}))
             sub_bitfields = field.get("bitfields", [])
             bit_match = bitfield_pattern.match(f_type)
 
@@ -193,7 +215,9 @@ class BinaryStructureParser:
                     "name": f_name,
                     "type": f_type,
                     "description": f_desc,
+                    "color": f_color,
                     "values_map": values_map,
+                    "values_colors": values_colors,
                     "bitfields": [],
                     "fmt_idx": len(format_parts) - 2,
                     "bit_offset": current_bit_accumulated,
@@ -211,7 +235,9 @@ class BinaryStructureParser:
                     "name": f_name,
                     "type": f_type,
                     "description": f_desc,
+                    "color": f_color,
                     "values_map": values_map,
+                    "values_colors": values_colors,
                     "bitfields": sub_bitfields if isinstance(sub_bitfields, list) else [],
                     "fmt_idx": len(format_parts) - 2,
                     "is_bit": False
@@ -244,6 +270,8 @@ class BinaryStructureParser:
                     "type": item["type"],
                     "value": val,
                     "values_map": item["values_map"],
+                    "values_colors": item["values_colors"],
+                    "color": item["color"],
                     "matched_label": item["values_map"].get(val, ""),
                     "description": item["description"]
                 }
@@ -277,13 +305,7 @@ class BinaryStructureParser:
     ) -> dict | None:
         """
         Распаковывает структуру по имени из all_structures.
-        Возвращает унифицированный словарь:
-        {
-            "structure_name": str,
-            "items": { name_or_id: {name, type, value, values_map, matched_label, description} },
-            "bitfields": { parent_field_name: [ {name, type, value, values_map, matched_label, description}, ... ] },
-            "blocks": { block_id_or_idx: { "label": str, "fields": [...] } }
-        }
+        Возвращает унифицированный словарь значений, цветов и описаний.
         """
         if struct_name not in all_structures:
             return None
@@ -340,13 +362,15 @@ class BinaryStructureParser:
                 disc_name = block.get("name", disc_id)
                 disc_type = str(block.get("type", "uint8_t")).strip()
                 disc_desc = str(block.get("description", "")).strip()
-                disc_values = self.normalize_values_map(block.get("values", {}))
+                disc_color = str(block.get("color", "")).strip()
+                disc_values, disc_val_colors = self.normalize_values_and_colors(block.get("values", {}))
 
                 temp_field = [{
                     "id": disc_id,
                     "name": disc_name,
                     "type": disc_type,
                     "description": disc_desc,
+                    "color": disc_color,
                     "values": block.get("values", {})
                 }]
                 ok, new_cursor, extracted = self._unpack_fields_sequence(
@@ -364,6 +388,8 @@ class BinaryStructureParser:
                     "type": disc_type,
                     "value": val,
                     "values_map": disc_values,
+                    "values_colors": disc_val_colors,
+                    "color": disc_color,
                     "matched_label": disc_values.get(val, ""),
                     "description": disc_desc
                 }
