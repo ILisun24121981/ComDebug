@@ -1,4 +1,4 @@
-# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 1 ИЗ 7) ===
+# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 1 ИЗ 4) ===
 import json
 import pathlib
 import sys
@@ -58,7 +58,7 @@ class CmdViewManager:
                 }
 
         return available_structs
-# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 2 ИЗ 7) ===
+
     def load_available_view_structures(self) -> dict:
         """Сканирует папку ViewStructures/ и парсит визуальные раскладки (TopBar и Cards)."""
         available_views = {}
@@ -106,7 +106,7 @@ class CmdViewManager:
         for key in sorted(data.keys(), key=self._natural_sort_key):
             sorted_dict[key] = data[key]
         return sorted_dict
-# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 3 ИЗ 7) ===
+# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 2 ИЗ 4) ===
     def save_pattern(self, protocol_name: str, name: str, config: dict) -> bool:
         if not protocol_name or not name:
             return False
@@ -159,7 +159,7 @@ class CmdViewManager:
             return True
         except Exception:
             return False
-# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 4 ИЗ 7) ===
+
     def _generate_next_name_in_dir(self, target_dir: pathlib.Path, prefix: str = "Temp") -> str:
         if not target_dir.exists():
             return f"{prefix}1"
@@ -190,7 +190,7 @@ class CmdViewManager:
             subprocess.Popen(f'explorer /select,"{normalized_path}"')
         else:
             subprocess.Popen(['xdg-open', os.path.dirname(normalized_path)])
-# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 5 ИЗ 7) ===
+# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 3 ИЗ 4) ===
     def create_binary_structure_template(self, struct_name: str) -> tuple[bool, str]:
         """Создает файл-заготовку бинарной структуры в папке Structures/ со всеми примерами и инструкцией наверху."""
         if not struct_name:
@@ -209,12 +209,13 @@ class CmdViewManager:
                 "   А) Простой пакет фиксированного состава: укажите в корне массив 'Fields': [ ... ] (без 'Blocks').",
                 "   Б) Пакет с дискриминаторами и ветвлениями: укажите в корне массив 'Blocks': [ ... ].",
                 "3. ТИПЫ СИ: 'uint8_t', 'int8_t', 'uint16_t', 'int16_t', 'uint32_t', 'int32_t', 'uint64_t', 'int64_t', 'float', 'double', '<тип>:<биты>'.",
-                "4. БИТОВЫЕ ПОЛЯ: 'bitfields': [{'name': 'Flag', 'offset': 0, 'width': 1, 'values': {'0': 'Нет', '1': 'Да'}}].",
+                "   Опционально у любого поля/бита можно задать 'description': 'Комментарий' (появится значок ⓘ с подсказкой при наведении).",
+                "4. БИТОВЫЕ ПОЛЯ: 'bitfields': [{'name': 'Flag', 'offset': 0, 'width': 1, 'description': '...', 'values': {'0': 'Нет', '1': 'Да'}}].",
                 "   Если элементу задать 'id', он становится дискриминатором для условных битов внутри 'bitfields' и для блоков 'switch'.",
                 "   Если бит-дискриминатор лежит в старших битах (например, offset: 15), опишите его в 'bitfields' первым.",
                 "5. ТИПЫ БЛОКОВ В 'Blocks' И НАЛОЖЕНИЕ МАСОК ('overrides'):",
                 "   - 'fields': безусловный блок ('id', 'Fields': [...] или 'ref_struct': 'ИмяФайлаИзStructures').",
-                "   - 'discriminator': считывает селектор ('id', 'type', опционально 'values'). Должен идти РАНЬШЕ, чем 'switch'.",
+                "   - 'discriminator': считывает селектор ('id', 'type', опционально 'values' и 'description'). Должен идти РАНЬШЕ, чем 'switch'.",
                 "   - 'switch': ветвление по 'discriminator_id' из словаря 'Variants' (ключи в HEX '0x01' или DEC '1').",
                 "   - 'overrides': накладывает изменения поверх 'ref_struct' (полная замена 'bitfields' или точечная правка 'bitfields_overrides')."
             ],
@@ -227,12 +228,14 @@ class CmdViewManager:
                         {
                             "name": "Status_Word",
                             "type": "uint32_t",
+                            "description": "Слово состояния забойного модуля",
                             "bitfields": [
                                 {
                                     "name": "VarDataFlag",
                                     "id": "disc_vardata_flag",
                                     "offset": 15,
                                     "width": 1,
+                                    "description": "Флаг выбора формата младшего байта слова состояния",
                                     "values": {"0": "Метод 0", "1": "Метод 1"}
                                 },
                                 {
@@ -247,14 +250,19 @@ class CmdViewManager:
                                         ]
                                     }
                                 },
-                                {"name": "WorkMode", "offset": 8, "width": 1, "values": {"0": "Ожидание", "1": "Бурение"}},
+                                {
+                                    "name": "WorkMode",
+                                    "offset": 8,
+                                    "width": 1,
+                                    "description": "Текущий режим работы прибора",
+                                    "values": {"0": "Ожидание", "1": "Бурение"}
+                                },
                                 {"name": "Reserve_Bits", "offset": 28, "width": 4}
                             ]
                         },
-                        {"name": "Temp", "type": "int16_t"}
+                        {"name": "Temp", "type": "int16_t", "description": "Температура платы электроники"}
                     ]
                 },
-# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 6 ИЗ 7) ===
                 {
                     "block_type": "discriminator",
                     "id": "disc_packet_type",
@@ -310,7 +318,7 @@ class CmdViewManager:
             return True, str(bin_path)
         except Exception as e:
             return False, str(e)
-# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 7 ИЗ 7 — КОНЕЦ ФАЙЛА) ===
+# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 4 ИЗ 4 — КОНЕЦ ФАЙЛА) ===
     def create_empty_structure_template(self, struct_name: str) -> tuple[bool, str]:
         """Создает файл-заготовку визуального отображения в папке ViewStructures/ с инструкцией наверху."""
         if not struct_name:

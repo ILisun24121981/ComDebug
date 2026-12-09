@@ -1,9 +1,10 @@
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 1 ИЗ 13) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 1 ИЗ 11) ===
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QMenu, QWidgetAction, QCheckBox,
-    QLabel, QLineEdit, QScrollArea, QWidget, QFrame, QPushButton, QRadioButton, QButtonGroup, QSizePolicy
+    QLabel, QLineEdit, QScrollArea, QWidget, QFrame, QPushButton, QRadioButton,
+    QButtonGroup, QSizePolicy
 )
-from PyQt6.QtGui import QFont, QFontMetrics, QPainter
+from PyQt6.QtGui import QFont, QFontMetrics, QPainter, QCursor
 from PyQt6.QtCore import Qt, pyqtSlot, pyqtSignal, QSize
 
 
@@ -74,12 +75,106 @@ class CardResizeGrip(QWidget):
             self._dragging = False
         super().mouseReleaseEvent(event)
 
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 13) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 12) ===
+class DescriptionTooltipPopup(QFrame):
+    """Всплывающая подсказка с тонкой равномерной рамкой 1px по всему периметру."""
+    _instance = None
+
+    def __init__(self):
+        super().__init__(
+            None,
+            Qt.WindowType.ToolTip
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setObjectName("DescTooltipFrame")
+        self.setStyleSheet("""
+            QFrame#DescTooltipFrame {
+                background-color: #FFFFF8;
+                border: 1px solid #1D6477;
+            }
+            QLabel {
+                background-color: transparent;
+                border: none;
+                color: #1A1A1A;
+                font-family: "Segoe UI", sans-serif;
+                font-size: 11px;
+                font-weight: normal;
+            }
+        """)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 5, 8, 5)
+        layout.setSpacing(0)
+
+        self.text_label = QLabel()
+        self.text_label.setWordWrap(True)
+        self.text_label.setMaximumWidth(340)
+        layout.addWidget(self.text_label)
+
+    @classmethod
+    def show_tooltip(cls, cursor_pos, text: str):
+        if cls._instance is None:
+            cls._instance = cls()
+        popup = cls._instance
+        if popup.text_label.text() != text:
+            popup.text_label.setText(text)
+            popup.adjustSize()
+
+        x = cursor_pos.x() + 16
+        y = cursor_pos.y() - 4
+
+        screen = popup.screen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            if x + popup.width() > avail.right():
+                x = max(avail.left(), cursor_pos.x() - popup.width() - 12)
+            if y + popup.height() > avail.bottom():
+                y = max(avail.top(), avail.bottom() - popup.height())
+
+        popup.move(x, y)
+        if not popup.isVisible():
+            popup.show()
+
+    @classmethod
+    def hide_tooltip(cls):
+        if cls._instance is not None:
+            cls._instance.hide()
+
+
+class ParamDescriptionLabel(QLabel):
+    """Метка названия параметра с индикатором ⓘ и мгновенной всплывающей подсказкой."""
+
+    def __init__(self, text: str, description: str = "", parent=None):
+        self._description = str(description or "").strip()
+        display_text = f"{text} ⓘ" if self._description else text
+        super().__init__(display_text, parent)
+        if self._description:
+            self.setMouseTracking(True)
+
+    def enterEvent(self, event):
+        if self._description:
+            DescriptionTooltipPopup.show_tooltip(QCursor.pos(), self._description)
+        super().enterEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._description:
+            DescriptionTooltipPopup.show_tooltip(QCursor.pos(), self._description)
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):
+        if self._description:
+            DescriptionTooltipPopup.hide_tooltip()
+        super().leaveEvent(event)
+
+
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 11) ===
 class StructuresDisplayView(QDialog):
     """
     Визуальный монитор декомпозиции данных (MVC View).
     Поддерживает 'all_data', 'sync_history', индивидуальные форматы в TopBar,
-    левую док-панель свёрнутых карточек и горизонтальную прокрутку истории.
+    описания полей 'description', левую док-панель свёрнутых карточек и горизонтальную прокрутку истории.
     """
 
     MIN_CARD_WIDTH = 220
@@ -172,6 +267,10 @@ class StructuresDisplayView(QDialog):
         super().resizeEvent(event)
         self._relayout_cards()
 
+    def closeEvent(self, event):
+        DescriptionTooltipPopup.hide_tooltip()
+        super().closeEvent(event)
+
     def set_history_model(self, history_model):
         self.history_model = history_model
         for view_name, cards_list in self.cards_registry.items():
@@ -182,8 +281,7 @@ class StructuresDisplayView(QDialog):
         """Скрывает предупреждение о несохранённом шаблоне после сохранения конфигурации."""
         if hasattr(self, "unsaved_label"):
             self.unsaved_label.setVisible(False)
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 13) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 4 ИЗ 11) ===
     def _create_card_frame(
         self,
         title_text: str,
@@ -336,7 +434,7 @@ class StructuresDisplayView(QDialog):
         btn_menu.clicked.connect(lambda checked=False: on_menu_requested(btn_menu))
 
         return frame, title_lbl, ui_refs
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 4 ИЗ 13) ===
+
     @staticmethod
     def _is_sync_history_relevant(card_meta: dict) -> bool:
         """Чекбокс 'Синхронно' актуален только для карточек, сохраняющих строки разных веток/пакетов."""
@@ -345,7 +443,7 @@ class StructuresDisplayView(QDialog):
             or card_meta.get("all_data", False)
             or card_meta.get("keep_rows", False)
         )
-
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 5 ИЗ 11) ===
     def _open_card_settings_menu(self, view_name: str, card_idx: int, anchor_btn: QPushButton):
         cards_list = self.cards_registry.get(view_name, [])
         if not (0 <= card_idx < len(cards_list)):
@@ -510,8 +608,7 @@ class StructuresDisplayView(QDialog):
 
         pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft())
         menu.exec(pos)
-
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 5 ИЗ 13) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 11) ===
     @staticmethod
     def _clear_card_grids(card_ui: dict):
         ui = card_ui["ui_refs"]
@@ -643,8 +740,7 @@ class StructuresDisplayView(QDialog):
             frame.updateGeometry()
             return True
         return False
-
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 13) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 7 ИЗ 11) ===
     def _populate_grid_rows(
             self,
             ui_refs: dict,
@@ -698,9 +794,10 @@ class StructuresDisplayView(QDialog):
             grid_row = idx + row_offset
             row_key = r_info["row_key"]
             display_label = r_info["display_label"]
+            description = r_info.get("description", "")
             is_bit = r_info.get("is_bit", False)
 
-            lbl_name = QLabel(display_label)
+            lbl_name = ParamDescriptionLabel(display_label, description)
             lbl_name.setFixedHeight(18)
             lbl_name.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             if is_bit:
@@ -734,8 +831,7 @@ class StructuresDisplayView(QDialog):
         ui_refs["fixed_widget"].show()
         ui_refs["hist_widget"].show()
         return inputs_map, label_widgets
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 7 ИЗ 13) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 11) ===
     def _build_all_views(self, active_mappings: dict, view_definitions: dict):
         used_view_names = set(active_mappings.values())
         if not used_view_names:
@@ -865,8 +961,12 @@ class StructuresDisplayView(QDialog):
                 frame.setVisible(True)
 
         self.collapsed_dock.setVisible(has_collapsed)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 13) ===
-    def _collect_schema_for_structure(self, struct_name: str, visited: set = None) -> tuple[list[dict], dict[str, list[dict]], dict[str, list[dict]]]:
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9 ИЗ 11) ===
+    def _collect_schema_for_structure(
+        self,
+        struct_name: str,
+        visited: set = None
+    ) -> tuple[list[dict], dict[str, list[dict]], dict[str, list[dict]]]:
         if visited is None:
             visited = set()
         if not struct_name or struct_name in visited or struct_name not in self.all_structures:
@@ -889,11 +989,15 @@ class StructuresDisplayView(QDialog):
                             res.extend(_extract_bitfields(parent_name, var_items))
                 elif "name" in bf:
                     w = int(bf.get("width", 1))
-                    v_map = {int(k, 0): str(v) for k, v in bf.get("values", {}).items()} if isinstance(bf.get("values"), dict) else {}
+                    v_map = (
+                        {int(k, 0): str(v) for k, v in bf.get("values", {}).items()}
+                        if isinstance(bf.get("values"), dict) else {}
+                    )
                     res.append({
                         "name": str(bf["name"]).strip(),
                         "type": f"bitfield:{w}",
-                        "values_map": v_map
+                        "values_map": v_map,
+                        "description": str(bf.get("description", "")).strip()
                     })
             if res:
                 bf_by_parent.setdefault(parent_name, []).extend(res)
@@ -906,24 +1010,56 @@ class StructuresDisplayView(QDialog):
                     continue
                 f_name = str(f["name"]).strip()
                 f_type = str(f.get("type", "uint32_t")).strip()
-                v_map = {int(k, 0): str(v) for k, v in f.get("values", {}).items()} if isinstance(f.get("values"), dict) else {}
-                extracted.append({"name": f_name, "type": f_type, "values_map": v_map})
+                v_map = (
+                    {int(k, 0): str(v) for k, v in f.get("values", {}).items()}
+                    if isinstance(f.get("values"), dict) else {}
+                )
+                extracted.append({
+                    "name": f_name,
+                    "type": f_type,
+                    "values_map": v_map,
+                    "description": str(f.get("description", "")).strip()
+                })
                 if "bitfields" in f and isinstance(f["bitfields"], list):
                     _extract_bitfields(f_name, f["bitfields"])
             return extracted
 
-        if isinstance(meta.get("Fields"), list):
+        if isinstance(meta.get("fields"), list):
+            all_fields.extend(_extract_fields_list(meta["fields"]))
+        elif isinstance(meta.get("Fields"), list):
             all_fields.extend(_extract_fields_list(meta["Fields"]))
 
-        if isinstance(meta.get("Blocks"), list):
-            for blk in meta["Blocks"]:
+        blocks_source = meta.get("blocks") if isinstance(meta.get("blocks"), list) else meta.get("Blocks")
+        if isinstance(blocks_source, list):
+            for blk in blocks_source:
                 if not isinstance(blk, dict):
                     continue
                 b_type = str(blk.get("block_type", "")).lower().strip()
                 b_id = str(blk.get("id", "")).strip()
                 blk_collected = []
 
-                if b_type in ("fields", "discriminator"):
+                if b_type == "discriminator" and b_id:
+                    d_name = str(blk.get("name") or b_id).strip()
+                    d_type = str(blk.get("type", "uint8_t")).strip()
+                    d_map = (
+                        {int(k, 0): str(v) for k, v in blk.get("values", {}).items()}
+                        if isinstance(blk.get("values"), dict) else {}
+                    )
+                    d_desc = str(blk.get("description", "")).strip()
+                    blk_collected.append({
+                        "name": b_id,
+                        "type": d_type,
+                        "values_map": d_map,
+                        "description": d_desc
+                    })
+                    if d_name != b_id:
+                        blk_collected.append({
+                            "name": d_name,
+                            "type": d_type,
+                            "values_map": d_map,
+                            "description": d_desc
+                        })
+                elif b_type == "fields":
                     if "ref_struct" in blk:
                         sub_f, sub_bf, sub_blk = self._collect_schema_for_structure(blk["ref_struct"], visited.copy())
                         blk_collected.extend(sub_f)
@@ -954,11 +1090,11 @@ class StructuresDisplayView(QDialog):
 
         visited.discard(struct_name)
         return all_fields, bf_by_parent, fields_by_block
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9 ИЗ 13) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 11) ===
     def _build_initial_card_rows(self, card_meta: dict, target_struct_name: str = "") -> list[dict]:
         all_data = bool(card_meta.get("all_data", False))
         all_fields, bf_by_parent, fields_by_block = ([], {}, {})
-        if all_data and target_struct_name:
+        if target_struct_name:
             all_fields, bf_by_parent, fields_by_block = self._collect_schema_for_structure(target_struct_name)
 
         fields_map = {f["name"]: f for f in all_fields}
@@ -973,6 +1109,7 @@ class StructuresDisplayView(QDialog):
                 f_name = str(item["field"]).strip()
                 disp = str(item.get("label") or f_name).strip()
                 f_meta = fields_map.get(f_name, {})
+                desc = str(item.get("description") or f_meta.get("description", "")).strip()
                 rk = f"fld_{idx}_{f_name}"
                 if rk not in seen_keys:
                     seen_keys.add(rk)
@@ -980,6 +1117,7 @@ class StructuresDisplayView(QDialog):
                         "row_key": rk,
                         "param_name": f_name,
                         "display_label": disp,
+                        "description": desc,
                         "value": None,
                         "type": f_meta.get("type", "uint32_t"),
                         "values_map": f_meta.get("values_map", {}),
@@ -1000,6 +1138,7 @@ class StructuresDisplayView(QDialog):
                             "row_key": rk,
                             "param_name": bf_name,
                             "display_label": bf_name,
+                            "description": bf_info.get("description", ""),
                             "value": None,
                             "type": bf_info["type"],
                             "values_map": bf_info.get("values_map", {}),
@@ -1020,6 +1159,7 @@ class StructuresDisplayView(QDialog):
                             "row_key": rk,
                             "param_name": f_name,
                             "display_label": f_name,
+                            "description": f_info.get("description", ""),
                             "value": None,
                             "type": f_info["type"],
                             "values_map": f_info.get("values_map", {}),
@@ -1044,10 +1184,12 @@ class StructuresDisplayView(QDialog):
                 if f_name in items_dict:
                     f_info = items_dict[f_name]
                     disp = str(item.get("label") or f_info.get("name") or f_name).strip()
+                    desc = str(item.get("description") or f_info.get("description", "")).strip()
                     rows.append({
                         "row_key": f"fld_{idx}_{f_name}",
                         "param_name": f_name,
                         "display_label": disp,
+                        "description": desc,
                         "value": f_info["value"],
                         "type": f_info["type"],
                         "values_map": f_info.get("values_map", {}),
@@ -1066,6 +1208,7 @@ class StructuresDisplayView(QDialog):
                             "row_key": f"bf_{idx}_{parent_name}_{bf_name}",
                             "param_name": bf_name,
                             "display_label": bf_name,
+                            "description": bf_info.get("description", ""),
                             "value": bf_info["value"],
                             "type": bf_info["type"],
                             "values_map": bf_info.get("values_map", {}),
@@ -1084,6 +1227,7 @@ class StructuresDisplayView(QDialog):
                             "row_key": f"blk_{idx}_{block_id}_{f_name}",
                             "param_name": f_name,
                             "display_label": f_name,
+                            "description": f_info.get("description", ""),
                             "value": f_info["value"],
                             "type": f_info["type"],
                             "values_map": f_info.get("values_map", {}),
@@ -1091,7 +1235,7 @@ class StructuresDisplayView(QDialog):
                         })
 
         return rows
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 13) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 11 ИЗ 12) ===
     def _adjust_window_size(self):
         visible_widths = []
         for card_ui in self._ordered_cards:
@@ -1165,7 +1309,7 @@ class StructuresDisplayView(QDialog):
             card_ui["label_widgets"] = label_widgets
 
             self._render_card_values(view_name, card_ui)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 11 ИЗ 13) ===
+
     @staticmethod
     def _get_card_branch_key(card_meta: dict, rows: list[dict]) -> tuple:
         has_block = any(isinstance(it, dict) and "block" in it for it in card_meta.get("items", []))
@@ -1229,7 +1373,8 @@ class StructuresDisplayView(QDialog):
                     edit_widget.setText("—")
 
         return self._recalculate_card_widths(card_ui)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 12 ИЗ 13) ===
+
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 12 ИЗ 12 — КОНЕЦ ФАЙЛА) ===
     @staticmethod
     def _format_value(value, f_type: str, fmt: str, values_map: dict = None) -> str:
         if isinstance(value, float):
@@ -1286,7 +1431,7 @@ class StructuresDisplayView(QDialog):
         if values_map and dec_val in values_map:
             return f"{dec_val} ({values_map[dec_val]})"
         return str(dec_val)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 13 ИЗ 13 — КОНЕЦ ФАЙЛА) ===
+
     @pyqtSlot(str, dict)
     def update_view_data(self, view_name: str, unpacked_data: dict):
         items_dict = unpacked_data.get("items", {})
@@ -1360,3 +1505,4 @@ class StructuresDisplayView(QDialog):
 
             card_ui["last_rows"] = effective_rows
             self._render_card_values(view_name, card_ui)
+

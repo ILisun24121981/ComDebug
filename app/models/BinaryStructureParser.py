@@ -1,4 +1,4 @@
-# === ФАЙЛ: app/models/BinaryStructureParser.py (ЧАСТЬ 1 ИЗ 4) ===
+# === ФАЙЛ: app/models/BinaryStructureParser.py (ЧАСТЬ 1 ИЗ 3) ===
 import copy
 import struct
 import re
@@ -78,7 +78,7 @@ class BinaryStructureParser:
                             cls._apply_bitfields_overrides(field["bitfields"], bf_overrides)
             return base_fields
         return block_or_variant.get("Fields", [])
-# === ФАЙЛ: app/models/BinaryStructureParser.py (ЧАСТЬ 2 ИЗ 4) ===
+
     def _extract_bitfields_recursive(
         self,
         container_val: int,
@@ -125,6 +125,7 @@ class BinaryStructureParser:
             bf_offset = int(bf.get("offset", 0))
             bf_width = int(bf.get("width", 1))
             bf_values = self.normalize_values_map(bf.get("values", {}))
+            bf_desc = str(bf.get("description", "")).strip()
 
             mask = (1 << bf_width) - 1
             bf_val = int((container_val >> bf_offset) & mask)
@@ -138,13 +139,14 @@ class BinaryStructureParser:
                 "type": f"bitfield:{bf_width}",
                 "value": bf_val,
                 "values_map": bf_values,
-                "matched_label": bf_values.get(bf_val, "")
+                "matched_label": bf_values.get(bf_val, ""),
+                "description": bf_desc
             }
             out_bits_list.append(info)
             all_items_report[bf_name] = info
             if disc_id:
                 all_items_report[disc_id] = info
-# === ФАЙЛ: app/models/BinaryStructureParser.py (ЧАСТЬ 3 ИЗ 4) ===
+# === ФАЙЛ: app/models/BinaryStructureParser.py (ЧАСТЬ 2 ИЗ 3) ===
     def _unpack_fields_sequence(
         self,
         fields_list: list,
@@ -170,6 +172,7 @@ class BinaryStructureParser:
             f_type = str(field.get("type", "uint32_t")).strip()
             f_name = field.get("name", "Unknown")
             f_id = field.get("id")
+            f_desc = str(field.get("description", "")).strip()
             values_map = self.normalize_values_map(field.get("values", {}))
             sub_bitfields = field.get("bitfields", [])
             bit_match = bitfield_pattern.match(f_type)
@@ -189,6 +192,7 @@ class BinaryStructureParser:
                     "id": f_id,
                     "name": f_name,
                     "type": f_type,
+                    "description": f_desc,
                     "values_map": values_map,
                     "bitfields": [],
                     "fmt_idx": len(format_parts) - 2,
@@ -206,6 +210,7 @@ class BinaryStructureParser:
                     "id": f_id,
                     "name": f_name,
                     "type": f_type,
+                    "description": f_desc,
                     "values_map": values_map,
                     "bitfields": sub_bitfields if isinstance(sub_bitfields, list) else [],
                     "fmt_idx": len(format_parts) - 2,
@@ -239,7 +244,8 @@ class BinaryStructureParser:
                     "type": item["type"],
                     "value": val,
                     "values_map": item["values_map"],
-                    "matched_label": item["values_map"].get(val, "")
+                    "matched_label": item["values_map"].get(val, ""),
+                    "description": item["description"]
                 }
                 extracted_list.append(field_info)
                 all_items_report[item["name"]] = field_info
@@ -261,7 +267,7 @@ class BinaryStructureParser:
         except Exception as e:
             print(f"[BinaryStructureParser] Исключение распаковки: {e}")
             return False, offset, []
-# === ФАЙЛ: app/models/BinaryStructureParser.py (ЧАСТЬ 4 ИЗ 4 — КОНЕЦ ФАЙЛА) ===
+# === ФАЙЛ: app/models/BinaryStructureParser.py (ЧАСТЬ 3 ИЗ 3 — КОНЕЦ ФАЙЛА) ===
     def unpack(
         self,
         struct_name: str,
@@ -274,8 +280,8 @@ class BinaryStructureParser:
         Возвращает унифицированный словарь:
         {
             "structure_name": str,
-            "items": { name_or_id: {name, type, value, values_map, matched_label} },
-            "bitfields": { parent_field_name: [ {name, type, value, values_map, matched_label}, ... ] },
+            "items": { name_or_id: {name, type, value, values_map, matched_label, description} },
+            "bitfields": { parent_field_name: [ {name, type, value, values_map, matched_label, description}, ... ] },
             "blocks": { block_id_or_idx: { "label": str, "fields": [...] } }
         }
         """
@@ -333,9 +339,16 @@ class BinaryStructureParser:
                 disc_id = block.get("id", f"disc_{block_idx}")
                 disc_name = block.get("name", disc_id)
                 disc_type = str(block.get("type", "uint8_t")).strip()
+                disc_desc = str(block.get("description", "")).strip()
                 disc_values = self.normalize_values_map(block.get("values", {}))
 
-                temp_field = [{"id": disc_id, "name": disc_name, "type": disc_type, "values": block.get("values", {})}]
+                temp_field = [{
+                    "id": disc_id,
+                    "name": disc_name,
+                    "type": disc_type,
+                    "description": disc_desc,
+                    "values": block.get("values", {})
+                }]
                 ok, new_cursor, extracted = self._unpack_fields_sequence(
                     temp_field, payload_bytes, cursor, byte_order_marker,
                     discriminators_values, all_items, bitfields_by_parent
@@ -351,7 +364,8 @@ class BinaryStructureParser:
                     "type": disc_type,
                     "value": val,
                     "values_map": disc_values,
-                    "matched_label": disc_values.get(val, "")
+                    "matched_label": disc_values.get(val, ""),
+                    "description": disc_desc
                 }
                 all_items[disc_id] = info
                 all_items[disc_name] = info
