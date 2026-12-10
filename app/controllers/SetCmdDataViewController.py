@@ -6,7 +6,6 @@ from app.models.CmdViewManager import CmdViewManager
 from app.views.ManageItemsDialog import ManageItemsDialog
 from app.controllers.ManageAutoPollingPatternsController import ManageAutoPollingPatternsController
 
-
 class SetCmdDataViewController(QObject):
     """
     Контроллер управления комплексными конфигурациями соответствия View КНБК (Gels/Aps MVC).
@@ -44,6 +43,7 @@ class SetCmdDataViewController(QObject):
     def configure_for_protocol(self, protocol_name: str):
         self._block_radio_handler = True
         self.active_protocol = protocol_name
+        self.cmd_view_manager.invalidate_cache()
         self.refresh_patterns_list()
         self._block_radio_handler = False
 
@@ -62,13 +62,22 @@ class SetCmdDataViewController(QObject):
         else:
             if self.view.radio_saved.isChecked():
                 self.view.set_saved_mode_view()
+                last_used = self.cmd_view_manager.get_last_selected_pattern(self.active_protocol)
+                if last_used and last_used in names:
+                    self.view.combo_patterns.blockSignals(True)
+                    self.view.combo_patterns.setCurrentText(last_used)
+                    self.view.combo_patterns.blockSignals(False)
+
                 current_name = self.view.combo_patterns.currentText()
                 if current_name:
-                    self.temp_in_memory_config = self.cmd_view_manager.load_pattern_config(
+                    cfg = self.cmd_view_manager.load_pattern_config(
                         self.active_protocol, current_name
                     )
+                    if cfg:
+                        self.temp_in_memory_config = cfg
             else:
                 self.view.set_new_mode_view()
+
 # === ФАЙЛ: app/controllers/SetCmdDataViewController.py (ЧАСТЬ 2 ИЗ 3) ===
     def handle_mode_radio_changed(self, is_saved_mode: bool):
         if self._block_radio_handler:
@@ -196,7 +205,7 @@ class SetCmdDataViewController(QObject):
         self.display_math_controller.set_active_display_dialog(None)
 
     def open_telemetry_display_window(self):
-        """Открывает визуальный монитор структур данных. При ошибке синтаксиса JSON прерывает открытие."""
+        """Открывает визуальный монитор структур данных и запоминает последний выбранный шаблон."""
         self.cmd_view_manager.invalidate_cache()
 
         is_unsaved = self.view.radio_new.isChecked() or self.view.input_pattern_name.isVisible()
@@ -210,6 +219,7 @@ class SetCmdDataViewController(QObject):
             if cfg is None:
                 return
             active_mappings = cfg.get("mappings", {})
+            self.cmd_view_manager.save_last_selected_pattern(self.active_protocol, pattern_name)
 
         view_definitions = self.cmd_view_manager.load_available_view_structures(force_reload=True)
         if view_definitions is None:

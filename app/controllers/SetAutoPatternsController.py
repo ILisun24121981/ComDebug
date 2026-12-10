@@ -281,10 +281,11 @@ class SetAutoPatternsController(QObject):
         """Вызывается при клике по кнопке 'Запустить'. Запоминает DefaultPattern на диске."""
         print("[TRACE-AutoPatterns] Нажата кнопка СТАРТ автоопроса.")
 
+        is_saved = self.view.radio_saved.isChecked()
         active_template_name = getattr(self.auto_ctrl.model, "current_pattern_name", "")
         print(f"[TRACE-AutoPatterns] Запускаемый в работу рабочий шаблон: '{active_template_name}'")
 
-        if active_template_name and active_template_name != "DefaultPattern":
+        if is_saved and active_template_name and active_template_name != "DefaultPattern":
             try:
                 manager = self.auto_ctrl.auto_patterns_manager
                 file_data = manager._read_file(self.active_protocol)
@@ -295,5 +296,4 @@ class SetAutoPatternsController(QObject):
             except Exception as e:
                 print(f"[TRACE-AutoPatterns] Не удалось сохранить DefaultPattern в метаданные: {e}")
 
-        is_saved = self.view.radio_saved.isChecked()
         self.auto_ctrl.handle_start_by_ui_context(is_saved)

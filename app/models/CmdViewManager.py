@@ -12,6 +12,8 @@ class CmdViewManager:
     Хранит валидные схемы в RAM; при ошибке синтаксиса JSON возвращает None.
     """
 
+    LAST_SELECTED_KEY = "__last_selected__"
+
     def __init__(self):
         if getattr(sys, 'frozen', False):
             base_dir = pathlib.Path(sys.executable).resolve().parent
@@ -142,16 +144,46 @@ class CmdViewManager:
         return available_views
 
     def load_pattern_names(self, protocol_name: str) -> list[str]:
-        """Возвращает список названий сохраненных комплексных конфигураций."""
+        """Возвращает список названий сохраненных комплексных конфигураций (без служебных ключей)."""
         data = self._read_file(protocol_name)
-        return list(data.keys()) if data else []
+        if not data:
+            return []
+        return [k for k in data.keys() if not k.startswith("__")]
 
     def load_pattern_config(self, protocol_name: str, name: str, force_reload: bool = False) -> dict | None:
         """Вычитывает конфигурацию маппингов по имени (возвращает None при ошибке синтаксиса JSON)."""
+        if not name or name.startswith("__"):
+            return {}
         data = self._read_file(protocol_name, force_reload=force_reload)
         if data is None:
             return None
-        return data.get(name, {})
+        val = data.get(name, {})
+        return val if isinstance(val, dict) else {}
+
+    def get_last_selected_pattern(self, protocol_name: str) -> str:
+        """Возвращает имя последнего использованного шаблона отображения для протокола."""
+        data = self._read_file(protocol_name)
+        if not isinstance(data, dict):
+            return ""
+        val = data.get(self.LAST_SELECTED_KEY, "")
+        return str(val).strip() if isinstance(val, str) else ""
+
+    def save_last_selected_pattern(self, protocol_name: str, pattern_name: str) -> bool:
+        """Запоминает последний использованный шаблон отображения в файле протокола."""
+        if not protocol_name or not pattern_name or pattern_name.startswith("__"):
+            return False
+        existing = self._read_file(protocol_name)
+        if existing is None:
+            return False
+        if existing.get(self.LAST_SELECTED_KEY) == pattern_name:
+            return True
+        data = dict(existing)
+        data[self.LAST_SELECTED_KEY] = pattern_name
+        sorted_data = self._sort_patterns_dict(data)
+        if self._write_file(protocol_name, sorted_data):
+            self._mappings_cache[protocol_name] = sorted_data
+            return True
+        return False
 
     @staticmethod
     def _natural_sort_key(text: str):
@@ -162,7 +194,10 @@ class CmdViewManager:
 
     def _sort_patterns_dict(self, data: dict) -> dict:
         sorted_dict = {}
-        for key in sorted(data.keys(), key=self._natural_sort_key):
+        if self.LAST_SELECTED_KEY in data and data[self.LAST_SELECTED_KEY]:
+            sorted_dict[self.LAST_SELECTED_KEY] = data[self.LAST_SELECTED_KEY]
+        pattern_keys = [k for k in data.keys() if not k.startswith("__")]
+        for key in sorted(pattern_keys, key=self._natural_sort_key):
             sorted_dict[key] = data[key]
         return sorted_dict
 
@@ -191,6 +226,8 @@ class CmdViewManager:
         for name in names:
             if name in data:
                 del data[name]
+        if data.get(self.LAST_SELECTED_KEY) in names:
+            del data[self.LAST_SELECTED_KEY]
         sorted_data = self._sort_patterns_dict(data)
         if self._write_file(protocol_name, sorted_data):
             self._mappings_cache[protocol_name] = sorted_data
