@@ -21,8 +21,10 @@
     },
     {
       "label": "Статус",
-	  "persistent": true,	  
+	  "persistent": true,
+      "all_data": true,
       "show_mode": "always",
+      "exclude": ["VarDataFlag","reserve"],
       "items": [
         {
           "bitfields_of": "Status",
@@ -35,6 +37,7 @@
       "show_mode": "always",
       "persistent": true,
       "items": [
+        { "field": "Status" },
 		{ "field": "LastCmd" },
         { "field": "Inc_Cur" },
         { "field": "Inc_Dem" },

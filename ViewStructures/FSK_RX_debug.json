@@ -23,11 +23,12 @@
     {
       "label": "Статус",
       "persistent": true,
+      "all_data": true,
       "show_mode": "always",
       "items": [
         {
           "bitfields_of": "Status",
-          "exclude": ["reserve"]
+          "exclude": ["VarDataFlag","reserve"]
         }
       ]
     },
