@@ -1,14 +1,14 @@
-# === ФАЙЛ: app/views/AppStyle.py (ЦЕЛИКОМ) ===
+# === ФАЙЛ: app/views/AppStyle.py (ЧАСТЬ 1 ИЗ 1 — ЦЕЛИКОМ) ===
 from PyQt6.QtWidgets import QProxyStyle, QStyle, QStyleOption
 from PyQt6.QtGui import QPainter, QPen, QColor, QPainterPath
 from PyQt6.QtCore import Qt, QRectF
 
 
 class AppProxyStyle(QProxyStyle):
-    """Единый стиль приложения: рисует четкую галочку #1D6477 внутри всех QCheckBox."""
+    """Оборачивает стандартный системный стиль, меняя только отрисовку галочки QCheckBox."""
 
-    def __init__(self, base_style_name: str = "Fusion"):
-        super().__init__(base_style_name)
+    def __init__(self):
+        super().__init__()
         self._accent_color = QColor("#1D6477")
         self._bg_checked = QColor("#E6F2F7")
         self._border_unchecked = QColor("#777777")
@@ -23,7 +23,6 @@ class AppProxyStyle(QProxyStyle):
             painter.save()
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-            # Фон и рамка квадрата чекбокса
             if not is_enabled:
                 bg_color = QColor("#F0F0F0")
                 border_color = QColor("#BBBBBB")
@@ -38,7 +37,6 @@ class AppProxyStyle(QProxyStyle):
             painter.setPen(QPen(border_color, 1.2))
             painter.drawRoundedRect(rect, 2.0, 2.0)
 
-            # Отрисовка самой галочки внутри
             if is_checked:
                 tick_color = self._accent_color if is_enabled else QColor("#999999")
                 pen = QPen(tick_color, 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
