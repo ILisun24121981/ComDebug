@@ -296,6 +296,36 @@ class BinaryStructureParser:
             print(f"[BinaryStructureParser] Исключение распаковки: {e}")
             return False, offset, []
 # === ФАЙЛ: app/models/BinaryStructureParser.py (ЧАСТЬ 3 ИЗ 3 — КОНЕЦ ФАЙЛА) ===
+    @classmethod
+    def _collect_colors_palette(cls, struct_name: str, all_structures: dict, visited: set = None) -> dict[str, str]:
+        if visited is None:
+            visited = set()
+        if not struct_name or struct_name in visited or struct_name not in all_structures:
+            return {}
+        visited.add(struct_name)
+
+        meta = all_structures[struct_name]
+        palette = {}
+
+        blocks = meta.get("blocks", [])
+        if isinstance(blocks, list):
+            for blk in blocks:
+                if not isinstance(blk, dict):
+                    continue
+                b_type = str(blk.get("block_type", "")).lower().strip()
+                if b_type == "fields" and "ref_struct" in blk:
+                    palette.update(cls._collect_colors_palette(blk["ref_struct"], all_structures, visited.copy()))
+                elif b_type == "switch" and isinstance(blk.get("Variants"), dict):
+                    for var_def in blk["Variants"].values():
+                        if isinstance(var_def, dict) and "ref_struct" in var_def:
+                            palette.update(cls._collect_colors_palette(var_def["ref_struct"], all_structures, visited.copy()))
+
+        if isinstance(meta.get("colors"), dict):
+            palette.update(meta["colors"])
+
+        visited.discard(struct_name)
+        return palette
+
     def unpack(
         self,
         struct_name: str,
@@ -311,6 +341,7 @@ class BinaryStructureParser:
             return None
 
         struct_meta = all_structures[struct_name]
+        palette = self._collect_colors_palette(struct_name, all_structures)
         discriminators_values = {}
         all_items = {}
         bitfields_by_parent = {}
@@ -331,6 +362,7 @@ class BinaryStructureParser:
             }
             return {
                 "structure_name": struct_name,
+                "colors": palette,
                 "items": all_items,
                 "bitfields": bitfields_by_parent,
                 "blocks": blocks_report
@@ -442,7 +474,9 @@ class BinaryStructureParser:
 
         return {
             "structure_name": struct_name,
+            "colors": palette,
             "items": all_items,
             "bitfields": bitfields_by_parent,
             "blocks": blocks_report
         }
+

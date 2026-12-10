@@ -1,5 +1,10 @@
 {
   "//_COMMENT_//": "Бинарное описание пакета FSK_Packet_0 (6 байт: Status_t [4 Б] + Inc_Cur [2 Б])",
+  "colors":{
+	"GREEN": "#D4EDDA",
+	"RED": "#F8D7DA",
+	"YELLOW": "#FFF3CD"
+  },
   "Structure_Name": "FSK_Packet_0",
   "Total_Size_Bytes": 6,
   "Fields": [
@@ -15,8 +20,8 @@
           "offset": 15,
           "width": 1,          
           "values": {
-            "0": { "label": "techData", "color": "#E6F4EA" },
-            "1": { "label": "Command", "color": "#D4EDDA" }
+            "0": { "label": "techData"},
+            "1": { "label": "Command"}
           }
         },
         {
@@ -34,12 +39,11 @@
                 "description": "Обороты модуля управления",
                 "offset": 2,
                 "width": 2,
-                "color": "#E6F4EA",
                 "values": {
-                  "0": { "label": "(-∞…-30) об/мин", "color": "#E6F4EA" },
-                  "1": { "label": "[-30…80) об/мин", "color": "#E6F4EA" },
-                  "2": { "label": "[80…160) об/мин ", "color": "#E6F4EA" },
-                  "3": { "label": "[160…∞) об/мин", "color": "#E6F4EA" }
+                  "0": { "label": "(-∞…-30) об/мин", "color": "RED" },
+                  "1": { "label": "[-30…80) об/мин", "color": "GREEN" },
+                  "2": { "label": "[80…160) об/мин ", "color": "GREEN" },
+                  "3": { "label": "[160…∞) об/мин", "color": "RED" }
                 }
               },
               {
@@ -47,12 +51,11 @@
                 "description": "Обороты нижнего генератора",
                 "offset": 4,
                 "width": 2,
-                "color": "#E6F4EA",
                 "values": {
-                  "0": { "label": "[0…500) об/мин", "color": "#E6F4EA" },
-                  "1": { "label": "[500…1000) об/мин", "color": "#E6F4EA" },
-                  "2": { "label": "[1000…2800) об/мин", "color": "#E6F4EA" },
-                  "3": { "label": "[>2800) об/мин", "color": "#F8D7DA" }
+                  "0": { "label": "[0…500) об/мин", "color": "RED" },
+                  "1": { "label": "[500…1000) об/мин", "color": "GREEN" },
+                  "2": { "label": "[1000…2800) об/мин", "color": "GREEN" },
+                  "3": { "label": "[>2800) об/мин", "color": "RED" }
                 }
               },
               {
@@ -60,12 +63,11 @@
                 "description": "Обороты верхнего генератора",
                 "offset": 6,
                 "width": 2,
-                "color": "#E6F4EA",
                 "values": {
-                  "0": { "label": "[0…500) об/мин", "color": "#E6F4EA" },
-                  "1": { "label": "[500…1000) об/мин", "color": "#E6F4EA" },
-                  "2": { "label": "[1000…2800) об/мин", "color": "#E6F4EA" },
-                  "3": { "label": "[>2800) об/мин", "color": "#F8D7DA" }
+                  "0": { "label": "[0…500) об/мин", "color": "RED" },
+                  "1": { "label": "[500…1000) об/мин", "color": "GREEN" },
+                  "2": { "label": "[1000…2800) об/мин", "color": "GREEN" },
+                  "3": { "label": "[>2800) об/мин", "color": "RED" }
                 }
               }
             ],
@@ -83,33 +85,30 @@
           "name": "WorkMode",
           "description": "Индикатор режима работы - «Работа»/«Служебный» ",
           "offset": 8,
-          "width": 1,
-          "color": "#E6F4EA",
+          "width": 1,         
           "values": {
-            "0": { "label": "Служебный", "color": "#FFF8E1" },
-            "1": { "label": "Работа", "color": "#E6F4EA" }
+            "0": { "label": "Служебный", "color": "YELLOW" },
+            "1": { "label": "Работа", "color": "GREEN" }
           }
         },
         {
           "name": "SteerMode",
           "description": "Режим управления - «Ручное»/«Круиз»",
           "offset": 9,
-          "width": 1,
-          "color": "#E6F4EA",
+          "width": 1,        
           "values": {
-            "0": { "label": "Ручное", "color": "#E6F4EA" },
-            "1": { "label": "Круиз", "color": "#D4EDDA" }
+            "0": { "label": "Ручное", "color": "GREEN" },
+            "1": { "label": "Круиз", "color": "GREEN" }
           }
         },
         {
           "name": "CcCalState",
           "description": "Состояние калибровки датчика оборотов колонны - «Ошибка»/«Норма»",
           "offset": 10,
-          "width": 1,
-          "color": "#E6F4EA",
+          "width": 1,          
           "values": {
-            "0": { "label": "Ошибка", "color": "#FDECEA" },
-            "1": { "label": "Норма", "color": "#E6F4EA" }
+            "0": { "label": "Ошибка", "color": "RED" },
+            "1": { "label": "Норма", "color": "GREEN" }
           }
         },
         {
@@ -117,7 +116,6 @@
           "description": "Интенсивность отклонения прибора",
           "offset": 11,
           "width": 2,
-          "color": "#E6F4EA",
           "values": {
             "0": { "label": "[0% …30 %]"},
             "1": { "label": "(30% …60 %]"},
@@ -160,10 +158,9 @@
           "description": "Статус заклинивания верхнего генератора - «Норма»/«Клин»",
           "offset": 24,
           "width": 1,
-          "color": "#E6F4EA",
           "values": {
-            "0": { "label": "Норма", "color": "#E6F4EA" },
-            "1": { "label": "Клин", "color": "#FDECEA" }
+            "0": { "label": "Норма", "color": "GREEN" },
+            "1": { "label": "Клин", "color": "RED" }
           }
         },
         {
@@ -171,10 +168,9 @@
           "description": "Статус заклинивания нижнего генератора - «Норма»/«Клин»",
           "offset": 25,
           "width": 1,
-          "color": "#E6F4EA",
           "values": {
-            "0": { "label": "Норма", "color": "#E6F4EA" },
-            "1": { "label": "Клин", "color": "#FDECEA" }
+            "0": { "label": "Норма", "color": "GREEN" },
+            "1": { "label": "Клин", "color": "RED" }
           }
         },
         {
@@ -182,10 +178,9 @@
           "description": "Статус вращения модуля управления - «Норма»/«Ошибка»",
           "offset": 26,
           "width": 1,
-          "color": "#E6F4EA",
           "values": {
-            "0": { "label": "Норма", "color": "#E6F4EA" },
-            "1": { "label": "Ошибка", "color": "#FDECEA" }
+            "0": { "label": "Норма", "color": "GREEN" },
+            "1": { "label": "Ошибка", "color": "RED" }
           }
         },
         {
@@ -193,17 +188,15 @@
           "description": "Статус работы ШИМ - «Норма»/«Ошибка»",
           "offset": 27,
           "width": 1,
-          "color": "#E6F4EA",
           "values": {
-            "0": { "label": "Норма", "color": "#E6F4EA" },
-            "1": { "label": "Ошибка", "color": "#FFF8E1" }
+            "0": { "label": "Норма", "color": "GREEN" },
+            "1": { "label": "Ошибка", "color": "RED" }
           }
         },
         {
           "name": "reserve",
           "offset": 28,
-          "width": 4,
-          "color": "#E6F4EA"
+          "width": 4         
         }
       ]
     },

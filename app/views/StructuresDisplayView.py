@@ -1,4 +1,4 @@
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 1 ИЗ 15) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 1 ИЗ 16) ===
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QMenu, QWidgetAction, QCheckBox,
     QLabel, QLineEdit, QScrollArea, QWidget, QFrame, QPushButton, QRadioButton,
@@ -74,7 +74,7 @@ class CardResizeGrip(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             self._dragging = False
         super().mouseReleaseEvent(event)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 15) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 16) ===
 class DescriptionTooltipPopup(QFrame):
     """Всплывающая подсказка с тонкой равномерной рамкой 1px по всему периметру."""
     _instance = None
@@ -146,13 +146,22 @@ class ParamDescriptionLabel(QLabel):
     """Метка названия параметра с индикатором ⓘ, подсказкой справа от мыши и цветом фона."""
 
     def __init__(self, text: str, description: str = "", is_bit: bool = False, parent=None):
-        self._description = str(description or "").strip()
+        self._base_text = str(text or "")
+        self._description = ""
         self._is_bit = bool(is_bit)
-        display_text = f"{text} ⓘ" if self._description else text
-        super().__init__(display_text, parent)
-        if self._description:
-            self.setMouseTracking(True)
+        super().__init__(self._base_text, parent)
+        self.set_description(description)
         self.apply_background_color("")
+
+    def set_description(self, description: str):
+        """Динамически обновляет текст всплывающей подсказки и значок ⓘ."""
+        new_desc = str(description or "").strip()
+        target_text = f"{self._base_text} ⓘ" if new_desc else self._base_text
+        if new_desc == self._description and self.text() == target_text:
+            return
+        self._description = new_desc
+        self.setText(target_text)
+        self.setMouseTracking(bool(self._description))
 
     def apply_background_color(self, color_str: str):
         """Устанавливает цвет фона названия (если задан) с единым выравниванием текста."""
@@ -193,12 +202,12 @@ class ParamDescriptionLabel(QLabel):
         if self._description:
             DescriptionTooltipPopup.hide_tooltip()
         super().leaveEvent(event)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 15) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 16) ===
 class StructuresDisplayView(QDialog):
     """
     Визуальный монитор декомпозиции данных (MVC View).
     Поддерживает 'all_data', 'sync_history', индивидуальные форматы в TopBar,
-    описания 'description', подсветку названий 'color', левую док-панель и прокрутку истории.
+    описания 'description', подсветку названий 'color' и 'colors', левую док-панель и прокрутку истории.
     """
 
     MIN_CARD_WIDTH = 220
@@ -305,7 +314,7 @@ class StructuresDisplayView(QDialog):
         """Скрывает предупреждение о несохранённом шаблоне после сохранения конфигурации."""
         if hasattr(self, "unsaved_label"):
             self.unsaved_label.setVisible(False)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 4 ИЗ 15) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 4 ИЗ 16) ===
     def _create_card_frame(
         self,
         title_text: str,
@@ -467,7 +476,6 @@ class StructuresDisplayView(QDialog):
             or card_meta.get("all_data", False)
             or card_meta.get("keep_rows", False)
         )
-
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 5 ИЗ 16) ===
     def _open_card_settings_menu(self, view_name: str, card_idx: int, anchor_btn: QPushButton):
         cards_list = self.cards_registry.get(view_name, [])
@@ -649,8 +657,7 @@ class StructuresDisplayView(QDialog):
 
         pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft())
         menu.exec(pos)
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 15) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 16) ===
     @staticmethod
     def _clear_card_grids(card_ui: dict):
         ui = card_ui["ui_refs"]
@@ -782,30 +789,44 @@ class StructuresDisplayView(QDialog):
             frame.updateGeometry()
             return True
         return False
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 7 ИЗ 15) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 7 ИЗ 16) ===
     @staticmethod
-    def _resolve_effective_row_color(r_info: dict, current_val) -> str:
+    def _resolve_color_alias(raw_color: str, palette: dict = None) -> str:
+        """Если raw_color — псевдоним из словаря colors, возвращает его HEX-код, иначе сам raw_color."""
+        clean = str(raw_color or "").strip()
+        if not clean:
+            return ""
+        if isinstance(palette, dict) and clean in palette:
+            return str(palette[clean]).strip()
+        return clean
+
+    @staticmethod
+    def _resolve_effective_row_color(r_info: dict, current_val, palette: dict = None) -> str:
         """
-        Определяет итоговый цвет фона названия:
+        Определяет итоговый цвет фона названия и разворачивает псевдонимы из словаря colors:
         1) Приоритет у цвета текущего варианта из values_colors.
         2) Если у варианта цвет не задан — используется базовый цвет поля color.
         3) Если нигде не задан — возвращается пустая строка (прозрачный фон).
         """
         val_colors = r_info.get("values_colors") or {}
+        chosen = ""
         if current_val is not None and isinstance(current_val, int):
             signed_val = StructuresDisplayView._to_signed_int(current_val, r_info.get("type", "uint32_t"))
             if signed_val in val_colors and val_colors[signed_val]:
-                return val_colors[signed_val]
-            if current_val in val_colors and val_colors[current_val]:
-                return val_colors[current_val]
-        return str(r_info.get("color", "") or "").strip()
+                chosen = val_colors[signed_val]
+            elif current_val in val_colors and val_colors[current_val]:
+                chosen = val_colors[current_val]
+        if not chosen:
+            chosen = str(r_info.get("color", "") or "").strip()
+        return StructuresDisplayView._resolve_color_alias(chosen, palette)
 
     def _populate_grid_rows(
             self,
             ui_refs: dict,
             rows_meta: list[dict],
             history_depth: int = 1,
-            sync_history: bool = False
+            sync_history: bool = False,
+            palette: dict = None
     ) -> tuple[dict[str, list[QLineEdit]], list[QLabel], dict[str, ParamDescriptionLabel]]:
         fixed_grid = ui_refs["fixed_grid"]
         hist_grid = ui_refs["hist_grid"]
@@ -860,7 +881,7 @@ class StructuresDisplayView(QDialog):
             lbl_name = ParamDescriptionLabel(display_label, description, is_bit=is_bit)
             lbl_name.setFixedHeight(18)
             lbl_name.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            eff_color = self._resolve_effective_row_color(r_info, r_info.get("value"))
+            eff_color = self._resolve_effective_row_color(r_info, r_info.get("value"), palette)
             lbl_name.apply_background_color(eff_color)
 
             fixed_grid.addWidget(lbl_name, grid_row, 0)
@@ -893,7 +914,7 @@ class StructuresDisplayView(QDialog):
         ui_refs["fixed_widget"].show()
         ui_refs["hist_widget"].show()
         return inputs_map, label_widgets, row_labels_map
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 15) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 16) ===
     def _build_all_views(self, active_mappings: dict, view_definitions: dict):
         used_view_names = set(active_mappings.values())
         if not used_view_names:
@@ -910,6 +931,13 @@ class StructuresDisplayView(QDialog):
             target_struct_name = view_meta.get("target_structure") or view_name
             self.topbar_registry[view_name] = {}
             self.cards_registry[view_name] = []
+
+            struct_palette = {}
+            if target_struct_name:
+                _, _, _, struct_palette = self._collect_schema_for_structure(target_struct_name)
+            combined_palette = dict(struct_palette)
+            if isinstance(view_meta.get("colors"), dict):
+                combined_palette.update(view_meta["colors"])
 
             for tb_item in view_meta.get("top_bar", []):
                 if not isinstance(tb_item, dict):
@@ -948,7 +976,7 @@ class StructuresDisplayView(QDialog):
 
                 initial_rows = self._build_initial_card_rows(card_meta, target_struct_name)
                 inputs_map, label_widgets, row_labels_map = self._populate_grid_rows(
-                    ui_refs, initial_rows, hist_depth, is_sync_cfg
+                    ui_refs, initial_rows, hist_depth, is_sync_cfg, palette=combined_palette
                 )
 
                 is_initially_active = is_visible_cfg and (show_mode != "on_data")
@@ -969,6 +997,7 @@ class StructuresDisplayView(QDialog):
                     "inputs": inputs_map,
                     "label_widgets": label_widgets,
                     "row_labels_map": row_labels_map,
+                    "colors_palette": combined_palette,
                     "format": "dec",
                     "last_rows": initial_rows,
                     "max_seen_lbl_w": self.MIN_LABEL_WIDTH,
@@ -982,7 +1011,7 @@ class StructuresDisplayView(QDialog):
 
         if self.topbar_frame.isVisible():
             self.topbar_layout.addStretch()
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9 ИЗ 15) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9 ИЗ 16) ===
     def _relayout_cards(self):
         while self.collapsed_dock_layout.count():
             item = self.collapsed_dock_layout.takeAt(0)
@@ -1047,22 +1076,23 @@ class StructuresDisplayView(QDialog):
             else:
                 v_map[int_k] = str(entry)
         return v_map, c_map
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 15) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 16) ===
     def _collect_schema_for_structure(
         self,
         struct_name: str,
         visited: set = None
-    ) -> tuple[list[dict], dict[str, list[dict]], dict[str, list[dict]]]:
+    ) -> tuple[list[dict], dict[str, list[dict]], dict[str, list[dict]], dict[str, str]]:
         if visited is None:
             visited = set()
         if not struct_name or struct_name in visited or struct_name not in self.all_structures:
-            return [], {}, {}
+            return [], {}, {}, {}
         visited.add(struct_name)
 
         meta = self.all_structures[struct_name]
         all_fields = []
         bf_by_parent = {}
         fields_by_block = {}
+        palette = {}
 
         def _extract_bitfields(parent_name: str, bf_list: list):
             res = []
@@ -1147,8 +1177,9 @@ class StructuresDisplayView(QDialog):
                         })
                 elif b_type == "fields":
                     if "ref_struct" in blk:
-                        sub_f, sub_bf, sub_blk = self._collect_schema_for_structure(blk["ref_struct"], visited.copy())
+                        sub_f, sub_bf, sub_blk, sub_pal = self._collect_schema_for_structure(blk["ref_struct"], visited.copy())
                         blk_collected.extend(sub_f)
+                        palette.update(sub_pal)
                         for k, v in sub_bf.items():
                             bf_by_parent.setdefault(k, []).extend(v)
                         for k, v in sub_blk.items():
@@ -1161,8 +1192,9 @@ class StructuresDisplayView(QDialog):
                         if not isinstance(var_def, dict):
                             continue
                         if "ref_struct" in var_def:
-                            sub_f, sub_bf, sub_blk = self._collect_schema_for_structure(var_def["ref_struct"], visited.copy())
+                            sub_f, sub_bf, sub_blk, sub_pal = self._collect_schema_for_structure(var_def["ref_struct"], visited.copy())
                             blk_collected.extend(sub_f)
+                            palette.update(sub_pal)
                             for k, v in sub_bf.items():
                                 bf_by_parent.setdefault(k, []).extend(v)
                             for k, v in sub_blk.items():
@@ -1174,9 +1206,11 @@ class StructuresDisplayView(QDialog):
                 if b_id:
                     fields_by_block.setdefault(b_id, []).extend(blk_collected)
 
-        visited.discard(struct_name)
-        return all_fields, bf_by_parent, fields_by_block
+        if isinstance(meta.get("colors"), dict):
+            palette.update(meta["colors"])
 
+        visited.discard(struct_name)
+        return all_fields, bf_by_parent, fields_by_block, palette
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 11 ИЗ 16) ===
     @staticmethod
     def _apply_view_item_override(base_meta: dict, override_meta: dict) -> dict:
@@ -1185,10 +1219,13 @@ class StructuresDisplayView(QDialog):
             return base_meta
 
         merged = dict(base_meta)
-        if "description" in override_meta:
-            merged["description"] = str(override_meta.get("description") or "").strip()
-        if "color" in override_meta:
-            merged["color"] = str(override_meta.get("color") or "").strip()
+        ov_desc = str(override_meta.get("description") or "").strip()
+        if ov_desc:
+            merged["description"] = ov_desc
+
+        ov_color = str(override_meta.get("color") or "").strip()
+        if ov_color:
+            merged["color"] = ov_color
 
         if isinstance(override_meta.get("values"), dict):
             ov_labels, ov_colors = StructuresDisplayView._parse_values_and_colors(override_meta["values"])
@@ -1205,7 +1242,7 @@ class StructuresDisplayView(QDialog):
         all_data = bool(card_meta.get("all_data", False))
         all_fields, bf_by_parent, fields_by_block = ([], {}, {})
         if target_struct_name:
-            all_fields, bf_by_parent, fields_by_block = self._collect_schema_for_structure(target_struct_name)
+            all_fields, bf_by_parent, fields_by_block, _ = self._collect_schema_for_structure(target_struct_name)
 
         fields_map = {f["name"]: f for f in all_fields}
         rows = []
@@ -1286,7 +1323,6 @@ class StructuresDisplayView(QDialog):
                         })
 
         return rows
-
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 12 ИЗ 16) ===
     @staticmethod
     def _resolve_card_rows_from_data(card_meta: dict, unpacked_data: dict) -> list[dict]:
@@ -1368,7 +1404,6 @@ class StructuresDisplayView(QDialog):
                         })
 
         return rows
-
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 13 ИЗ 16) ===
     def _adjust_window_size(self):
         visible_widths = []
@@ -1411,7 +1446,11 @@ class StructuresDisplayView(QDialog):
 
             self._clear_card_grids(card_ui)
             inputs_map, label_widgets, row_labels_map = self._populate_grid_rows(
-                card_ui["ui_refs"], card_ui["last_rows"], depth, sync_enabled
+                card_ui["ui_refs"],
+                card_ui["last_rows"],
+                depth,
+                sync_enabled,
+                palette=card_ui.get("colors_palette")
             )
             card_ui["inputs"] = inputs_map
             card_ui["label_widgets"] = label_widgets
@@ -1438,7 +1477,11 @@ class StructuresDisplayView(QDialog):
 
             self._clear_card_grids(card_ui)
             inputs_map, label_widgets, row_labels_map = self._populate_grid_rows(
-                card_ui["ui_refs"], card_ui["last_rows"], new_depth, sync_enabled
+                card_ui["ui_refs"],
+                card_ui["last_rows"],
+                new_depth,
+                sync_enabled,
+                palette=card_ui.get("colors_palette")
             )
             card_ui["inputs"] = inputs_map
             card_ui["label_widgets"] = label_widgets
@@ -1465,7 +1508,11 @@ class StructuresDisplayView(QDialog):
 
         self._clear_card_grids(card_ui)
         inputs_map, label_widgets, row_labels_map = self._populate_grid_rows(
-            card_ui["ui_refs"], reset_rows, depth, sync_enabled
+            card_ui["ui_refs"],
+            reset_rows,
+            depth,
+            sync_enabled,
+            palette=card_ui.get("colors_palette")
         )
         card_ui["inputs"] = inputs_map
         card_ui["label_widgets"] = label_widgets
@@ -1473,7 +1520,6 @@ class StructuresDisplayView(QDialog):
         card_ui["last_rows"] = reset_rows
 
         self._render_card_values(view_name, card_ui)
-
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 14 ИЗ 16) ===
     @staticmethod
     def _get_card_branch_key(card_meta: dict, rows: list[dict]) -> tuple:
@@ -1499,6 +1545,7 @@ class StructuresDisplayView(QDialog):
         depth = card_ui.get("history_depth", 1)
         inputs = card_ui.get("inputs", {})
         row_labels_map = card_ui.get("row_labels_map", {})
+        palette = card_ui.get("colors_palette")
         card_meta = card_ui["meta"]
         is_accumulating = self._is_sync_history_relevant(card_meta)
         sync_history = bool(card_ui.get("sync_history", False))
@@ -1529,7 +1576,8 @@ class StructuresDisplayView(QDialog):
             current_val = hist_values[0] if hist_values else r_info.get("value")
             lbl_widget = row_labels_map.get(r_key)
             if lbl_widget is not None:
-                eff_color = self._resolve_effective_row_color(r_info, current_val)
+                lbl_widget.set_description(r_info.get("description", ""))
+                eff_color = self._resolve_effective_row_color(r_info, current_val, palette)
                 lbl_widget.apply_background_color(eff_color)
 
             for col_idx, edit_widget in enumerate(edits_list):
@@ -1561,7 +1609,7 @@ class StructuresDisplayView(QDialog):
         if "int64" in f_type_clean or "long long" in f_type_clean:
             return value if value < 9223372036854775808 else value - 18446744073709551616
         return value
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 15 ИЗ 16) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 15 ИЗ 16) ===
     @staticmethod
     def _format_value(value, f_type: str, fmt: str, values_map: dict = None) -> str:
         if isinstance(value, float):
@@ -1607,10 +1655,11 @@ class StructuresDisplayView(QDialog):
         if values_map and dec_val in values_map:
             return f"{dec_val} ({values_map[dec_val]})"
         return str(dec_val)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 16 ИЗ 16 — КОНЕЦ ФАЙЛА) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 16 ИЗ 16 — КОНЕЦ ФАЙЛА) ===
     @pyqtSlot(str, dict)
     def update_view_data(self, view_name: str, unpacked_data: dict):
         items_dict = unpacked_data.get("items", {})
+        unpacked_palette = unpacked_data.get("colors")
 
         if view_name in self.topbar_registry:
             for src_key, entry in self.topbar_registry[view_name].items():
@@ -1623,6 +1672,11 @@ class StructuresDisplayView(QDialog):
         for card_ui in cards_list:
             if not card_ui.get("visible", True):
                 continue
+
+            if isinstance(unpacked_palette, dict) and unpacked_palette:
+                merged_palette = dict(unpacked_palette)
+                merged_palette.update(card_ui.get("colors_palette") or {})
+                card_ui["colors_palette"] = merged_palette
 
             card_meta = card_ui["meta"]
             show_mode = card_ui["show_mode"]
@@ -1674,7 +1728,11 @@ class StructuresDisplayView(QDialog):
                 sync_enabled = bool(card_ui.get("sync_history", False))
                 self._clear_card_grids(card_ui)
                 inputs_map, label_widgets, row_labels_map = self._populate_grid_rows(
-                    card_ui["ui_refs"], effective_rows, depth, sync_enabled
+                    card_ui["ui_refs"],
+                    effective_rows,
+                    depth,
+                    sync_enabled,
+                    palette=card_ui.get("colors_palette")
                 )
                 card_ui["inputs"] = inputs_map
                 card_ui["label_widgets"] = label_widgets

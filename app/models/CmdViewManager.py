@@ -5,7 +5,6 @@ import sys
 import re
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
-
 class CmdViewManager:
     """
     Модель управления картой соответствий команд, бинарными структурами (Structures/)
@@ -89,17 +88,22 @@ class CmdViewManager:
                     return None
 
                 struct_name = file_path.stem
+                raw_colors = data.get("colors") if isinstance(data.get("colors"), dict) else {}
+                colors_map = {str(k).strip(): str(v).strip() for k, v in raw_colors.items()}
+
                 if "Blocks" in data or str(data.get("Structure_Type", "")).lower().strip() == "dynamic":
                     available_structs[struct_name] = {
                         "type": "dynamic",
                         "blocks": data.get("Blocks", []),
-                        "fields": []
+                        "fields": [],
+                        "colors": colors_map
                     }
                 else:
                     available_structs[struct_name] = {
                         "type": "static",
                         "size": data.get("Total_Size_Bytes", 0),
-                        "fields": data.get("Fields", [])
+                        "fields": data.get("Fields", []),
+                        "colors": colors_map
                     }
 
         self._structures_cache = available_structs
@@ -123,10 +127,14 @@ class CmdViewManager:
 
                 view_name = file_path.stem
                 target_struct = str(data.get("Target_Structure", "")).strip() or view_name
+                raw_colors = data.get("colors") if isinstance(data.get("colors"), dict) else {}
+                colors_map = {str(k).strip(): str(v).strip() for k, v in raw_colors.items()}
+
                 available_views[view_name] = {
                     "target_structure": target_struct,
                     "top_bar": data.get("TopBar", []),
                     "cards": data.get("Cards", []),
+                    "colors": colors_map,
                     "raw_data": data
                 }
 
