@@ -1,7 +1,9 @@
+# === ФАЙЛ: app/models/protocols/UniProtocol.py (ЦЕЛИКОМ) ===
 import struct
 from typing import Optional
 from app.models.protocols.IProtocol import IProtocol
 from app.models.protocols.GelsProtocol import GelsProtocol
+from app.models.protocols.StreamFrameAssembler import StreamFrameAssembler
 
 
 class UniExecutionStatus:
@@ -15,46 +17,72 @@ class UniExecutionStatus:
 
 class UniProtocol(IProtocol):
     """Реализация протокола обмена НПП 'Энергия-универсальный' (Uni, Little-Endian)."""
-    HEAD_FORMAT = "<BBBH"  # DST(1B) + SRC(1B) + CMD/STATUS(1B) + DATA_SIZE(2B)
+    HEAD_FORMAT = "<BBBH"
     HEAD_SIZE = 5
-    TAIL_FORMAT = "<BB"    # CRC(1B) + END_MARKER(1B)
+    TAIL_FORMAT = "<BB"
     TAIL_SIZE = 2
     END_MARKER = 0xFF
+
+    def __init__(self):
+        self._expected_addrs: Optional[tuple[int, int]] = None
+        self._assembler = StreamFrameAssembler(
+            min_header_len=self.HEAD_SIZE,
+            check_header_fn=self._check_header,
+            validate_frame_fn=self._validate_frame,
+            baud_rate=9600,
+            max_packet_size=2048
+        )
 
     @property
     def byte_order(self) -> str:
         return "<"
+
+    def configure_stream(
+        self,
+        baud_rate: int = 9600,
+        max_packet_size: int = 2048,
+        expected_addrs: Optional[tuple[int, int]] = None
+    ) -> None:
+        self._expected_addrs = expected_addrs
+        self._assembler.configure(baud_rate=baud_rate, max_packet_size=max_packet_size)
+
+    def set_expected_addrs(self, expected_addrs: Optional[tuple[int, int]]) -> None:
+        self._expected_addrs = expected_addrs
 
     def pack_message(self, dst_addr: int, src_addr: int, cmd: int, payload: bytes = b"") -> bytes:
         head_bytes = struct.pack(self.HEAD_FORMAT, dst_addr, src_addr, cmd, len(payload))
         calculated_crc = GelsProtocol.calc_gels_checksum(head_bytes + payload)
         return head_bytes + payload + struct.pack(self.TAIL_FORMAT, calculated_crc, self.END_MARKER)
 
-    def parse_stream(self, rx_buffer: bytearray) -> Optional[dict]:
-        if len(rx_buffer) < self.HEAD_SIZE:
+    def _check_header(self, head_view: bytes) -> Optional[int]:
+        if len(head_view) < self.HEAD_SIZE:
             return None
-
-        unpacked_head = struct.unpack(self.HEAD_FORMAT, rx_buffer[:self.HEAD_SIZE])
-        body_size = unpacked_head[3]
-        total_size = self.HEAD_SIZE + body_size + self.TAIL_SIZE
-
-        if len(rx_buffer) < total_size:
+        dst_addr, src_addr, _, body_size = struct.unpack(self.HEAD_FORMAT, head_view[:self.HEAD_SIZE])
+        if self._expected_addrs is not None and (dst_addr, src_addr) != self._expected_addrs:
             return None
+        return self.HEAD_SIZE + body_size + self.TAIL_SIZE
 
-        complete_packet = bytes(rx_buffer[:total_size])
-        del rx_buffer[:total_size]
-
-        tail = struct.unpack(self.TAIL_FORMAT, complete_packet[-self.TAIL_SIZE:])
-        received_crc = tail[0]
-        end_marker = tail[1]
-
+    def _validate_frame(self, candidate: bytes) -> bool:
+        if len(candidate) < (self.HEAD_SIZE + self.TAIL_SIZE):
+            return False
+        received_crc, end_marker = struct.unpack(self.TAIL_FORMAT, candidate[-self.TAIL_SIZE:])
         if end_marker != self.END_MARKER:
-            return {"is_valid": False, "error": "Неверный маркер конца кадра Uni", "raw_packet": complete_packet}
+            return False
+        calculated_crc = GelsProtocol.calc_gels_checksum(candidate[:-self.TAIL_SIZE])
+        return calculated_crc == received_crc
 
-        crc = GelsProtocol.calc_gels_checksum(complete_packet[:-self.TAIL_SIZE])
-        if received_crc != crc:
-            return {"is_valid": False, "error": "Ошибка КС Uni", "raw_packet": complete_packet}
+    def parse_stream(self, rx_buffer: bytearray) -> Optional[dict]:
+        if rx_buffer:
+            incoming = bytes(rx_buffer)
+            rx_buffer.clear()
+            self._assembler.feed(incoming)
 
+        complete_packet = self._assembler.pop_frame()
+        if complete_packet is None:
+            return None
+
+        unpacked_head = struct.unpack(self.HEAD_FORMAT, complete_packet[:self.HEAD_SIZE])
+        tail = struct.unpack(self.TAIL_FORMAT, complete_packet[-self.TAIL_SIZE:])
         status_code = unpacked_head[2]
         return {
             "is_valid": True,
@@ -64,5 +92,5 @@ class UniProtocol(IProtocol):
             "status_code": status_code,
             "status_text": UniExecutionStatus.get_name(status_code),
             "payload": complete_packet[self.HEAD_SIZE:-self.TAIL_SIZE],
-            "endMarker": end_marker
+            "endMarker": tail[1]
         }

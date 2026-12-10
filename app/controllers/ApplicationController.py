@@ -32,6 +32,8 @@ class ApplicationController(QObject):
 
         self.is_transaction_active = False
         self.current_transaction_id = 0
+        self._auto_polling_expected_addrs: Optional[tuple[int, int]] = None
+        self._manual_override_active: bool = False
 
         self.global_timeout_timer = QTimer(self)
         self.global_timeout_timer.setSingleShot(True)
@@ -100,6 +102,8 @@ class ApplicationController(QObject):
         self.rx_buffer.clear()
         self.is_transaction_active = False
         self.current_transaction_id = 0
+        self._auto_polling_expected_addrs = None
+        self._manual_override_active = False
         self.patterns_manager.invalidate_cache(protocol_name)
         self.set_cmd_data_view_controller.cmd_view_manager.invalidate_cache()
         self.port_logger_controller.write_log(
@@ -109,6 +113,10 @@ class ApplicationController(QObject):
         self.set_auto_patterns_controller.configure_for_protocol(protocol_name)
         self.set_cmd_data_view_controller.configure_for_protocol(protocol_name)
 
+        port_cfg = self.config_manager.get_port_settings(protocol_name)
+        baud_rate = port_cfg.get("baud_rate", 9600)
+        max_pkt_size = port_cfg.get("max_packet_size", 2048)
+
         if protocol_name == "IDS":
             ids_map = self.config_manager.load_ids_identifiers()
             self.main_window.show_ids_interface(ids_map)
@@ -117,16 +125,32 @@ class ApplicationController(QObject):
             except TypeError:
                 pass
             self.ids_protocol_instance = IdsProtocol(ids_map)
+            self.ids_protocol_instance.configure_stream(
+                baud_rate=baud_rate,
+                max_packet_size=max_pkt_size
+            )
             self.ids_panel_controller = IdsPanelController(view=self.main_window.ids_panel_view)
             self.data_parsed_signal.connect(self.ids_panel_controller.update_telemetry_data)
             self.ids_panel_controller.send_request_signal.connect(self.execute_ids_data_query)
             self.ids_panel_controller.save_pattern_requested_signal.connect(self.process_ids_panel_pattern_save)
         elif protocol_name == "Gels":
             self.gels_protocol_instance = GelsProtocol()
+            self.gels_protocol_instance.configure_stream(
+                baud_rate=baud_rate,
+                max_packet_size=max_pkt_size
+            )
         elif protocol_name == "Aps":
             self.aps_protocol_instance = ApsProtocol()
+            self.aps_protocol_instance.configure_stream(
+                baud_rate=baud_rate,
+                max_packet_size=max_pkt_size
+            )
         elif protocol_name == "Uni":
             self.uni_protocol_instance = UniProtocol()
+            self.uni_protocol_instance.configure_stream(
+                baud_rate=baud_rate,
+                max_packet_size=max_pkt_size
+            )
 
     def handle_session_stop(self):
         """Вызывается при штатном закрытии физического COM-порта пользователем."""
@@ -170,6 +194,8 @@ class ApplicationController(QObject):
         self.uni_protocol_instance = None
         self.rx_buffer.clear()
         self.is_transaction_active = False
+        self._auto_polling_expected_addrs = None
+        self._manual_override_active = False
 
         self.main_window.show_default_left_interface()
         self.port_logger_controller.write_log(
@@ -224,6 +250,8 @@ class ApplicationController(QObject):
         self.uni_protocol_instance = None
         self.rx_buffer.clear()
         self.is_transaction_active = False
+        self._auto_polling_expected_addrs = None
+        self._manual_override_active = False
 
         self.main_window.show_default_left_interface()
         self.com_port_controller.model.close_port()
@@ -243,12 +271,15 @@ class ApplicationController(QObject):
                     "Таймаут ответа шины", "#D9534F", font_bold=True
                 )
             self.port_logger_controller.write_log("err", "Таймаут ответа (1500 мс)")
-            if self.auto_polling_controller.is_running:
+
+            if self._manual_override_active:
+                self._finish_manual_command_override()
+            elif self.auto_polling_controller.is_running:
                 self.auto_polling_controller.schedule_next_step()
 # === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 4 ИЗ 6) ===
     def _get_current_dispatched_command_meta(self, active_proto: str) -> tuple[str, int]:
         """Возвращает (имя_шаблона_команды, код_команды) последнего отправленного запроса."""
-        if self.auto_polling_controller.is_running:
+        if self.auto_polling_controller.is_running and not self._manual_override_active:
             cmd_name = self.auto_polling_controller.last_dispatched_command_name
             if cmd_name:
                 frame_data = self.patterns_manager.extract_pattern_data(active_proto, cmd_name)
@@ -288,7 +319,9 @@ class ApplicationController(QObject):
                 parsed_data = self.ids_protocol_instance.parse_dynamic_payload(payload_bytes)
                 if parsed_data:
                     self.data_parsed_signal.emit(parsed_data)
-                if self.auto_polling_controller.is_running:
+                if self._manual_override_active:
+                    self._finish_manual_command_override()
+                elif self.auto_polling_controller.is_running:
                     self.auto_polling_controller.schedule_next_step()
 
         elif active_proto == "Gels" and self.gels_protocol_instance:
@@ -314,7 +347,9 @@ class ApplicationController(QObject):
                     except Exception as e:
                         self.port_logger_controller.write_log("err", f"Ошибка отображения данных: {e}")
 
-                    if self.auto_polling_controller.is_running:
+                    if self._manual_override_active:
+                        self._finish_manual_command_override()
+                    elif self.auto_polling_controller.is_running:
                         self.auto_polling_controller.schedule_next_step()
 
         elif active_proto == "Aps" and self.aps_protocol_instance:
@@ -340,7 +375,9 @@ class ApplicationController(QObject):
                     except Exception as e:
                         self.port_logger_controller.write_log("err", f"Ошибка отображения данных: {e}")
 
-                    if self.auto_polling_controller.is_running:
+                    if self._manual_override_active:
+                        self._finish_manual_command_override()
+                    elif self.auto_polling_controller.is_running:
                         self.auto_polling_controller.schedule_next_step()
 
         elif active_proto == "Uni" and self.uni_protocol_instance:
@@ -366,9 +403,82 @@ class ApplicationController(QObject):
                     except Exception as e:
                         self.port_logger_controller.write_log("err", f"Ошибка отображения данных: {e}")
 
-                    if self.auto_polling_controller.is_running:
+                    if self._manual_override_active:
+                        self._finish_manual_command_override()
+                    elif self.auto_polling_controller.is_running:
                         self.auto_polling_controller.schedule_next_step()
 # === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 5 ИЗ 6) ===
+    def _get_active_protocol_instance(self, proto_name: str):
+        if proto_name == "Gels":
+            return self.gels_protocol_instance
+        if proto_name == "Aps":
+            return self.aps_protocol_instance
+        if proto_name == "Uni":
+            return self.uni_protocol_instance
+        if proto_name == "IDS":
+            return self.ids_protocol_instance
+        return None
+
+    @staticmethod
+    def _compute_expected_response_addrs(proto_name: str, sent_packet: bytes) -> Optional[tuple[int, int]]:
+        if len(sent_packet) < 2:
+            return None
+        addr0, addr1 = sent_packet[0], sent_packet[1]
+        if proto_name == "Gels":
+            return (addr0, addr1)
+        return (addr1, addr0)
+
+    def _apply_expected_addrs_to_protocol(self, proto_name: str, expected_addrs: Optional[tuple[int, int]]):
+        inst = self._get_active_protocol_instance(proto_name)
+        if inst is not None:
+            inst.set_expected_addrs(expected_addrs)
+
+    def on_auto_polling_started(self, execution_queue: list[dict]):
+        """Один раз при старте автоопроса фиксирует ожидаемые адреса ответа по шаблону."""
+        proto_name = self.com_port_controller.active_protocol_name
+        patterns = self.patterns_manager._read_file(proto_name)
+        self._auto_polling_expected_addrs = None
+        self._manual_override_active = False
+
+        for item in execution_queue:
+            raw_data = patterns.get(item.get("name", ""), "")
+            if isinstance(raw_data, str) and raw_data.strip():
+                try:
+                    pkt = bytes.fromhex(raw_data.replace(" ", ""))
+                    addrs = self._compute_expected_response_addrs(proto_name, pkt)
+                    if addrs is not None:
+                        self._auto_polling_expected_addrs = addrs
+                        break
+                except ValueError:
+                    continue
+
+        self._apply_expected_addrs_to_protocol(proto_name, self._auto_polling_expected_addrs)
+
+    def on_auto_polling_stopped(self):
+        """Сбрасывает зафиксированные адреса автоопроса при его остановке."""
+        self._auto_polling_expected_addrs = None
+        self._manual_override_active = False
+        proto_name = self.com_port_controller.active_protocol_name
+        self._apply_expected_addrs_to_protocol(proto_name, None)
+
+    def _begin_manual_command_override(self, proto_name: str, sent_packet: bytes):
+        """Ставит автоопрос на паузу и временно меняет ожидаемые адреса под ручную команду."""
+        expected = self._compute_expected_response_addrs(proto_name, sent_packet)
+        self._apply_expected_addrs_to_protocol(proto_name, expected)
+        if self.auto_polling_controller.is_running:
+            self._manual_override_active = True
+            self.auto_polling_controller.set_paused_for_manual(True)
+        else:
+            self._manual_override_active = False
+
+    def _finish_manual_command_override(self):
+        """Восстанавливает адреса автоопроса и возобновляет цикл после ответа/таймаута ручной команды."""
+        self._manual_override_active = False
+        proto_name = self.com_port_controller.active_protocol_name
+        if self.auto_polling_controller.is_running:
+            self._apply_expected_addrs_to_protocol(proto_name, self._auto_polling_expected_addrs)
+            self.auto_polling_controller.set_paused_for_manual(False)
+
     def handle_manual_command_dispatch(self, dst_addr: int, src_addr: int, command_code: int, payload: bytes):
         if not self.com_port_controller.model.is_connected():
             self.main_window.com_port_view.show_error("Ошибка", "Порт закрыт.")
@@ -390,6 +500,8 @@ class ApplicationController(QObject):
         else:
             full_packet = struct.pack("BB", dst_addr, src_addr) + payload
 
+        self._begin_manual_command_override(proto, full_packet)
+
         try:
             self.com_port_controller.model.send_data(full_packet)
             self._start_global_timeout_timer()
@@ -398,6 +510,8 @@ class ApplicationController(QObject):
             self.is_transaction_active = False
             self.global_timeout_timer.stop()
             self.port_logger_controller.write_log("err", f"ОШИБКА ОТПРАВКИ В ПОРТ: {e}")
+            if self._manual_override_active:
+                self._finish_manual_command_override()
 
     def process_pattern_save_request(self, command_code: int, payload: bytes):
         addrs = self.main_window.send_cmd_view.get_addresses_values()
@@ -476,6 +590,9 @@ class ApplicationController(QObject):
         for param_id in selected_ids:
             payload.append(param_id)
         full_packet = self.ids_protocol_instance.pack_message(dst_addr, src_addr, 0x11, bytes(payload))
+
+        self._begin_manual_command_override("IDS", full_packet)
+
         if self.is_transaction_active:
             self.port_logger_controller.write_log("err", "ОТВЕТ НЕ ПОЛУЧЕН ДО ОТПРАВКИ СЛЕДУЮЩЕГО ЗАПРОСА")
             self.is_transaction_active = False
@@ -488,9 +605,15 @@ class ApplicationController(QObject):
             self.is_transaction_active = False
             self.global_timeout_timer.stop()
             self.port_logger_controller.write_log("err", f"ОШИБКА ОТПРАВКИ В ПОРТ: {e}")
+            if self._manual_override_active:
+                self._finish_manual_command_override()
 
     def send_saved_command_by_name(self, pattern_name: str):
-        if not self.auto_polling_controller or not self.auto_polling_controller.is_running:
+        if (
+            not self.auto_polling_controller
+            or not self.auto_polling_controller.is_running
+            or self.auto_polling_controller.is_paused_for_manual
+        ):
             return
 
         if not self.com_port_controller.model.is_connected():

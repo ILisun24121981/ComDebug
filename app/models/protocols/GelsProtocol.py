@@ -1,6 +1,9 @@
+# === ФАЙЛ: app/models/protocols/GelsProtocol.py (ЦЕЛИКОМ) ===
 import struct
 from typing import Optional
 from app.models.protocols.IProtocol import IProtocol
+from app.models.protocols.StreamFrameAssembler import StreamFrameAssembler
+
 
 class GelsExecutionStatus:
     @classmethod
@@ -12,17 +15,40 @@ class GelsExecutionStatus:
         }
         return mapping.get(val, f"UnknownStatus_0x{val:02X}")
 
+
 class GelsProtocol(IProtocol):
-    """Реализация забойного протокола ГЭЛС (Little-Endian)."""
+    """Реализация забойного протокола ГЭЛС (Little-Endian) с устойчивым потоковым сборщиком."""
     HEAD_FORMAT = "<BBBH"
     HEAD_SIZE = 5
     TAIL_FORMAT = "<BB"
     TAIL_SIZE = 2
     END_MARKER = 0xFF
 
+    def __init__(self):
+        self._expected_addrs: Optional[tuple[int, int]] = None
+        self._assembler = StreamFrameAssembler(
+            min_header_len=self.HEAD_SIZE,
+            check_header_fn=self._check_header,
+            validate_frame_fn=self._validate_frame,
+            baud_rate=1500000,
+            max_packet_size=2048
+        )
+
     @property
     def byte_order(self) -> str:
         return "<"
+
+    def configure_stream(
+        self,
+        baud_rate: int = 1500000,
+        max_packet_size: int = 2048,
+        expected_addrs: Optional[tuple[int, int]] = None
+    ) -> None:
+        self._expected_addrs = expected_addrs
+        self._assembler.configure(baud_rate=baud_rate, max_packet_size=max_packet_size)
+
+    def set_expected_addrs(self, expected_addrs: Optional[tuple[int, int]]) -> None:
+        self._expected_addrs = expected_addrs
 
     @staticmethod
     def calc_gels_checksum(data: bytes | bytearray, check_sum: int = 0) -> int:
@@ -40,29 +66,35 @@ class GelsProtocol(IProtocol):
         calculated_crc = self.calc_gels_checksum(head_bytes + payload)
         return head_bytes + payload + struct.pack(self.TAIL_FORMAT, calculated_crc, self.END_MARKER)
 
+    def _check_header(self, head_view: bytes) -> Optional[int]:
+        if len(head_view) < self.HEAD_SIZE:
+            return None
+        dev_addr, mod_addr, _, body_size = struct.unpack(self.HEAD_FORMAT, head_view[:self.HEAD_SIZE])
+        if self._expected_addrs is not None and (dev_addr, mod_addr) != self._expected_addrs:
+            return None
+        return self.HEAD_SIZE + body_size + self.TAIL_SIZE
+
+    def _validate_frame(self, candidate: bytes) -> bool:
+        if len(candidate) < (self.HEAD_SIZE + self.TAIL_SIZE):
+            return False
+        received_crc, end_marker = struct.unpack(self.TAIL_FORMAT, candidate[-self.TAIL_SIZE:])
+        if end_marker != self.END_MARKER:
+            return False
+        calculated_crc = self.calc_gels_checksum(candidate[:-self.TAIL_SIZE])
+        return calculated_crc == received_crc
+
     def parse_stream(self, rx_buffer: bytearray) -> Optional[dict]:
-        if len(rx_buffer) < self.HEAD_SIZE:
+        if rx_buffer:
+            incoming = bytes(rx_buffer)
+            rx_buffer.clear()
+            self._assembler.feed(incoming)
+
+        complete_packet = self._assembler.pop_frame()
+        if complete_packet is None:
             return None
 
-        unpacked_head = struct.unpack(self.HEAD_FORMAT, rx_buffer[:self.HEAD_SIZE])
-        body_size = unpacked_head[3]
-        total_size = self.HEAD_SIZE + body_size + self.TAIL_SIZE
-
-        if len(rx_buffer) < total_size:
-            return None
-
-        complete_packet = bytes(rx_buffer[:total_size])
-        del rx_buffer[:total_size]
-
+        unpacked_head = struct.unpack(self.HEAD_FORMAT, complete_packet[:self.HEAD_SIZE])
         tail = struct.unpack(self.TAIL_FORMAT, complete_packet[-self.TAIL_SIZE:])
-        received_crc = tail[0]
-        end_marker = tail[1]
-
-        crc = self.calc_gels_checksum(complete_packet[:-self.TAIL_SIZE])
-
-        if received_crc != crc:
-            return {"is_valid": False, "error": "Ошибка КС Gels", "raw_packet": complete_packet}
-
         status_code = unpacked_head[2]
         return {
             "is_valid": True,
@@ -72,5 +104,5 @@ class GelsProtocol(IProtocol):
             "status_code": status_code,
             "status_text": GelsExecutionStatus.get_name(status_code),
             "payload": complete_packet[self.HEAD_SIZE:-self.TAIL_SIZE],
-            "endMarker": end_marker
+            "endMarker": tail[1]
         }

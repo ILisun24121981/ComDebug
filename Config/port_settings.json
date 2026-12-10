@@ -28,5 +28,6 @@
       "StopBits": 1.0,
       "FlowControl": "None"
     }
-  }
+  },
+  "MaxPacketSize" :2048
 }

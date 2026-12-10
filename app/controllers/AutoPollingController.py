@@ -1,4 +1,4 @@
-# === ФАЙЛ: app/controllers/AutoPollingController.py ===
+# === ФАЙЛ: app/controllers/AutoPollingController.py (ЦЕЛИКОМ) ===
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from app.views.AutoPollingSettingView import AutoPollingSettingView
 from app.models.managers.AutoPollingPatternsManager import AutoPollingPatternsManager
@@ -7,7 +7,7 @@ from app.models.managers.AutoPollingPatternsManager import AutoPollingPatternsMa
 class AutoPollingController(QObject):
     """
     Контроллер автоматического циклического опроса КНБК (MVC Engine).
-    Обеспечивает асинхронный автомат шагов без переполнения стека Qt.
+    Обеспечивает асинхронный автомат шагов и корректную паузу при ручных запросах.
     """
     send_command_signal = pyqtSignal(str)
 
@@ -21,8 +21,8 @@ class AutoPollingController(QObject):
         self.execution_queue = []
         self.current_index = 0
         self.is_running = False
+        self.is_paused_for_manual = False
 
-        # ВНЕДРЕНИЕ: Переменная фиксации имени команды для межпотокового декомпозитора
         self.last_dispatched_command_name = ""
 
     def execute_polling_configuration_dialog(self) -> bool:
@@ -56,7 +56,7 @@ class AutoPollingController(QObject):
         return False
 
     def handle_start_by_ui_context(self, is_saved_mode: bool):
-        """Инициирует пуск фоновой сессии опроса."""
+        """Инициирует пуск фоновой сессии опроса и фиксирует адреса автоопроса."""
         if self.is_running:
             return
 
@@ -70,26 +70,38 @@ class AutoPollingController(QObject):
             return
 
         self.is_running = True
+        self.is_paused_for_manual = False
         self.current_index = 0
         self.last_dispatched_command_name = ""
+
+        if self.main_controller and hasattr(self.main_controller, "on_auto_polling_started"):
+            self.main_controller.on_auto_polling_started(self.execution_queue)
 
         self.view.set_auto_polling_panel_running_state(True)
         print("[AutoPolling] Фоновый опрос запущен.")
         QTimer.singleShot(10, self._execute_current_step)
 
+    def set_paused_for_manual(self, paused: bool):
+        """Приостанавливает или возобновляет шаг автоопроса на время ручной команды."""
+        if not self.is_running:
+            self.is_paused_for_manual = False
+            return
+        self.is_paused_for_manual = bool(paused)
+        if not self.is_paused_for_manual:
+            self.schedule_next_step()
+
     def _execute_current_step(self):
-        if not self.is_running or not self.execution_queue:
+        if not self.is_running or self.is_paused_for_manual or not self.execution_queue:
             return
         cmd_meta = self.execution_queue[self.current_index]
 
-        # ВНЕДРЕНИЕ: Намертво фиксируем имя команды строго перед выстрелом сигнала в порт
         self.last_dispatched_command_name = cmd_meta["name"]
         print(f"[TRACE-AutoPolling] Фиксация отправляемой команды: '{self.last_dispatched_command_name}'")
 
         self.send_command_signal.emit(cmd_meta["name"])
 
     def schedule_next_step(self):
-        if not self.is_running or not self.execution_queue:
+        if not self.is_running or self.is_paused_for_manual or not self.execution_queue:
             return
 
         cmd_meta = self.execution_queue[self.current_index]
@@ -121,5 +133,8 @@ class AutoPollingController(QObject):
         if not self.is_running:
             return
         self.is_running = False
+        self.is_paused_for_manual = False
+        if self.main_controller and hasattr(self.main_controller, "on_auto_polling_stopped"):
+            self.main_controller.on_auto_polling_stopped()
         self.view.set_auto_polling_panel_running_state(False)
         print("[AutoPolling] Фоновый опрос КНБК остановлен.")

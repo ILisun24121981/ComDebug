@@ -36,6 +36,19 @@ class ConfigManager:
             return int(value)
         return 0
 
+    def get_max_packet_size(self) -> int:
+        """Вычитывает максимальную длину пакета MaxPacketSize из Config/port_settings.json."""
+        if not self.port_json_path.exists():
+            return 2048
+        try:
+            with open(self.port_json_path, "r", encoding="utf-8") as f:
+                config_data = json.load(f)
+            val = int(config_data.get("MaxPacketSize", 2048))
+            return max(16, val)
+        except Exception as e:
+            print(f"[ConfigManager] Ошибка чтения MaxPacketSize: {e}")
+            return 2048
+
     def get_port_settings(self, protocol_name: str) -> Dict[str, Any]:
         """
         Вычитывает физические настройки связи COM-порта для указанного протокола.
@@ -43,7 +56,8 @@ class ConfigManager:
         """
         default_settings = {
             "baud_rate": 9600, "bytesize": 8, "parity": "None",
-            "stopbits": 1.0, "flow_control": "None"
+            "stopbits": 1.0, "flow_control": "None",
+            "max_packet_size": 2048
         }
 
         if not self.port_json_path.exists():
@@ -54,8 +68,10 @@ class ConfigManager:
             with open(self.port_json_path, "r", encoding="utf-8") as f:
                 config_data = json.load(f)
 
+            max_pkt_size = max(16, int(config_data.get("MaxPacketSize", 2048)))
             proto_data = config_data.get("protocols", {}).get(protocol_name, {})
             if not proto_data:
+                default_settings["max_packet_size"] = max_pkt_size
                 return default_settings
 
             return {
@@ -63,7 +79,8 @@ class ConfigManager:
                 "bytesize": int(proto_data.get("DataBits", 8)),
                 "parity": proto_data.get("Parity", "None"),
                 "stopbits": float(proto_data.get("StopBits", 1.0)),
-                "flow_control": proto_data.get("FlowControl", "None")
+                "flow_control": proto_data.get("FlowControl", "None"),
+                "max_packet_size": max_pkt_size
             }
         except Exception as e:
             print(f"[ConfigManager] Ошибка чтения настроек COM-порта: {e}")
