@@ -155,7 +155,7 @@ class ParamDescriptionLabel(QLabel):
         self.apply_background_color("")
 
     def apply_background_color(self, color_str: str):
-        """Устанавливает цвет фона названия (если задан) с автоматическим контрастом текста."""
+        """Устанавливает цвет фона названия (если задан) с единым выравниванием текста."""
         clean_color = str(color_str or "").strip()
         qcolor = QColor(clean_color) if clean_color else QColor()
 
@@ -170,11 +170,13 @@ class ParamDescriptionLabel(QLabel):
         else:
             if self._is_bit:
                 self.setStyleSheet(
-                    "background-color: transparent; color: #1D6477; font-weight: normal; font-size: 11px;"
+                    "background-color: transparent; color: #1D6477; font-weight: normal; "
+                    "font-size: 11px; padding-left: 3px; padding-right: 3px;"
                 )
             else:
                 self.setStyleSheet(
-                    "background-color: transparent; color: #444444; font-weight: bold; font-size: 11px;"
+                    "background-color: transparent; color: #444444; font-weight: bold; "
+                    "font-size: 11px; padding-left: 3px; padding-right: 3px;"
                 )
 
     def enterEvent(self, event):

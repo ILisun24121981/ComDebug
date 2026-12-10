@@ -3,12 +3,13 @@ import sys
 import json
 import pathlib
 import re
+from PyQt6.QtWidgets import QApplication, QMessageBox
 
 
 class CmdPatternsManager:
     """
     Модель управления шаблонами команд (MVC Model).
-    Кеширует прочитанные шаблоны в оперативной памяти для исключения чтения диска на каждый пакет.
+    Кеширует прочитанные шаблоны в оперативной памяти и сообщает об ошибках синтаксиса JSON.
     """
 
     def __init__(self):
@@ -22,9 +23,10 @@ class CmdPatternsManager:
 
         self._patterns_cache: dict[str, dict] = {}
         self._extracted_cache: dict[tuple[str, str], dict] = {}
+        self._reported_errors: set[str] = set()
 
     def invalidate_cache(self, protocol_name: str = None):
-        """Сбрасывает кеш шаблонов команд в оперативной памяти."""
+        """Сбрасывает кеш шаблонов команд в оперативной памяти и список показанных ошибок."""
         if protocol_name:
             self._patterns_cache.pop(protocol_name, None)
             keys_to_del = [k for k in self._extracted_cache if k[0] == protocol_name]
@@ -33,6 +35,36 @@ class CmdPatternsManager:
         else:
             self._patterns_cache.clear()
             self._extracted_cache.clear()
+        self._reported_errors.clear()
+
+    def _notify_json_syntax_error(self, file_path: pathlib.Path, err: Exception):
+        """Показывает окно с указанием файла шаблонов команд, строки и причины ошибки JSON."""
+        err_key = f"{file_path.resolve()}::{err}"
+        if err_key in self._reported_errors:
+            return
+        self._reported_errors.add(err_key)
+
+        try:
+            rel_path = file_path.relative_to(self.config_dir.parent)
+        except ValueError:
+            rel_path = file_path
+
+        if isinstance(err, json.JSONDecodeError):
+            details = (
+                f"Файл: {rel_path}\n"
+                f"Строка: {err.lineno}, столбец: {err.colno}\n"
+                f"Причина: {err.msg}\n\n"
+                f"Проверьте наличие лишних запятых, кавычек или незакрытых скобок."
+            )
+        else:
+            details = f"Файл: {rel_path}\nОшибка чтения: {err}"
+
+        print(f"[CmdPatternsManager] Ошибка синтаксиса JSON:\n{details}")
+
+        app = QApplication.instance()
+        if app is not None:
+            parent_win = app.activeWindow()
+            QMessageBox.critical(parent_win, "Ошибка синтаксиса JSON", details)
 
     def _get_file_path(self, protocol_name: str) -> pathlib.Path:
         """Возвращает полный путь к JSON-файлу шаблонов команд для указанного протокола."""
@@ -253,5 +285,6 @@ class CmdPatternsManager:
                 loaded = json.load(f)
                 self._patterns_cache[protocol_name] = loaded
                 return loaded
-        except Exception:
+        except Exception as e:
+            self._notify_json_syntax_error(file_path, e)
             return {}

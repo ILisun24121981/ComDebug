@@ -196,44 +196,45 @@ class SetCmdDataViewController(QObject):
         self.display_math_controller.set_active_display_dialog(None)
 
     def open_telemetry_display_window(self):
-        is_unsaved_mode = self.view.radio_new.isChecked() or self.view.input_pattern_name.isVisible()
+        """Открывает визуальный монитор структур данных. При ошибке синтаксиса JSON прерывает открытие."""
+        self.cmd_view_manager.invalidate_cache()
 
-        if is_unsaved_mode:
-            if not self.temp_in_memory_config:
-                QMessageBox.warning(self.view, "Предупреждение", "Конфигурация отображения не настроена.")
-                return
+        is_unsaved = self.view.radio_new.isChecked() or self.view.input_pattern_name.isVisible()
+        if is_unsaved:
             active_mappings = self.temp_in_memory_config.get("mappings", {})
         else:
-            current_pattern_name = self.view.combo_patterns.currentText()
-            if not current_pattern_name:
-                QMessageBox.warning(self.view, "Предупреждение", "Не выбран рабочий шаблон отображения данных.")
+            pattern_name = self.view.combo_patterns.currentText()
+            if not pattern_name:
                 return
-            config = self.cmd_view_manager.load_pattern_config(self.active_protocol, current_pattern_name)
-            active_mappings = config.get("mappings", {})
+            cfg = self.cmd_view_manager.load_pattern_config(self.active_protocol, pattern_name, force_reload=True)
+            if cfg is None:
+                return
+            active_mappings = cfg.get("mappings", {})
 
-        # Если окно монитора уже было открыто — корректно закрываем и уничтожаем старый экземпляр
-        if self.live_display_dialog is not None:
+        view_definitions = self.cmd_view_manager.load_available_view_structures(force_reload=True)
+        if view_definitions is None:
+            return
+
+        all_structures = self.cmd_view_manager.load_available_binary_structures(force_reload=True)
+        if all_structures is None:
+            return
+
+        if self.display_math_controller.live_display_dialog is not None:
             try:
-                self.live_display_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
-                self.live_display_dialog.close()
+                if self.display_math_controller.live_display_dialog.isVisible():
+                    self.display_math_controller.live_display_dialog.raise_()
+                    self.display_math_controller.live_display_dialog.activateWindow()
+                    return
             except RuntimeError:
                 pass
-            self.live_display_dialog = None
-
-        available_views = self.cmd_view_manager.load_available_view_structures()
-        all_structures = self.cmd_view_manager.load_available_binary_structures()
 
         from app.views.StructuresDisplayView import StructuresDisplayView
-
-        self.live_display_dialog = StructuresDisplayView(
+        dialog = StructuresDisplayView(
             active_mappings=active_mappings,
-            view_definitions=available_views,
-            is_unsaved=is_unsaved_mode,
-            parent=None,
+            view_definitions=view_definitions,
+            is_unsaved=is_unsaved,
+            parent=self.view,
             all_structures=all_structures
         )
-        self.live_display_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
-        self.live_display_dialog.destroyed.connect(self._on_display_dialog_destroyed)
-
-        self.display_math_controller.set_active_display_dialog(self.live_display_dialog)
-        self.live_display_dialog.show()
+        self.display_math_controller.set_active_display_dialog(dialog)
+        dialog.show()

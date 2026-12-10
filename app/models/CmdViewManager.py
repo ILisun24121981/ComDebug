@@ -3,13 +3,14 @@ import json
 import pathlib
 import sys
 import re
+from PyQt6.QtWidgets import QApplication, QMessageBox
 
 
 class CmdViewManager:
     """
     Модель управления картой соответствий команд, бинарными структурами (Structures/)
     и визуальными представлениями (ViewStructures/).
-    Хранит загруженные схемы и маппинги в оперативной памяти (RAM).
+    Хранит валидные схемы в RAM; при ошибке синтаксиса JSON возвращает None.
     """
 
     def __init__(self):
@@ -30,77 +31,104 @@ class CmdViewManager:
         self._structures_cache: dict | None = None
         self._views_cache: dict | None = None
         self._mappings_cache: dict[str, dict] = {}
+        self._reported_errors: set[str] = set()
 
     def invalidate_cache(self):
-        """Сбрасывает кеш в оперативной памяти (при следующем обращении файлы перечитаются с диска)."""
+        """Сбрасывает кеш в оперативной памяти и список показанных ошибок."""
         self._structures_cache = None
         self._views_cache = None
         self._mappings_cache.clear()
+        self._reported_errors.clear()
+
+    def _notify_json_syntax_error(self, file_path: pathlib.Path, err: Exception):
+        """Показывает диалоговое окно с точным указанием файла, строки и причины ошибки JSON."""
+        err_key = f"{file_path.resolve()}::{err}"
+        if err_key in self._reported_errors:
+            return
+        self._reported_errors.add(err_key)
+
+        try:
+            rel_path = file_path.relative_to(self.structures_dir.parent)
+        except ValueError:
+            rel_path = file_path
+
+        if isinstance(err, json.JSONDecodeError):
+            details = (
+                f"Файл: {rel_path}\n"
+                f"Строка: {err.lineno}, столбец: {err.colno}\n"
+                f"Причина: {err.msg}\n\n"
+                f"Исправьте ошибку в файле и повторно нажмите «Открыть»."
+            )
+        else:
+            details = f"Файл: {rel_path}\nОшибка чтения: {err}"
+
+        print(f"[CmdViewManager] Ошибка синтаксиса JSON:\n{details}")
+
+        app = QApplication.instance()
+        if app is not None:
+            parent_win = app.activeWindow()
+            QMessageBox.critical(parent_win, "Ошибка синтаксиса JSON", details)
 
     def _get_file_path(self, protocol_name: str) -> pathlib.Path:
         return self.mappings_dir / f"{protocol_name}CmdViewMappings.json"
 
-    def load_available_binary_structures(self, force_reload: bool = False) -> dict:
-        """Возвращает описания бинарных протоколов из RAM (или считывает папку Structures/ при первом вызове)."""
+    def load_available_binary_structures(self, force_reload: bool = False) -> dict | None:
+        """Возвращает описания бинарных протоколов из RAM или None при ошибке синтаксиса JSON."""
         if self._structures_cache is not None and not force_reload:
             return self._structures_cache
 
         available_structs = {}
-        if not self.structures_dir.exists():
-            self._structures_cache = available_structs
-            return available_structs
+        if self.structures_dir.exists():
+            for file_path in self.structures_dir.glob("*.json"):
+                try:
+                    with open(file_path, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                except Exception as e:
+                    self._structures_cache = None
+                    self._notify_json_syntax_error(file_path, e)
+                    return None
 
-        for file_path in self.structures_dir.glob("*.json"):
-            try:
-                with open(file_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-            except Exception as e:
-                print(f"[CmdViewManager] Ошибка парсинга бинарной структуры {file_path.name}: {e}")
-                continue
-
-            struct_name = file_path.stem
-            if "Blocks" in data or str(data.get("Structure_Type", "")).lower().strip() == "dynamic":
-                available_structs[struct_name] = {
-                    "type": "dynamic",
-                    "blocks": data.get("Blocks", []),
-                    "fields": []
-                }
-            else:
-                available_structs[struct_name] = {
-                    "type": "static",
-                    "size": data.get("Total_Size_Bytes", 0),
-                    "fields": data.get("Fields", [])
-                }
+                struct_name = file_path.stem
+                if "Blocks" in data or str(data.get("Structure_Type", "")).lower().strip() == "dynamic":
+                    available_structs[struct_name] = {
+                        "type": "dynamic",
+                        "blocks": data.get("Blocks", []),
+                        "fields": []
+                    }
+                else:
+                    available_structs[struct_name] = {
+                        "type": "static",
+                        "size": data.get("Total_Size_Bytes", 0),
+                        "fields": data.get("Fields", [])
+                    }
 
         self._structures_cache = available_structs
         return available_structs
 
-    def load_available_view_structures(self, force_reload: bool = False) -> dict:
-        """Возвращает визуальные раскладки из RAM (или считывает папку ViewStructures/ при первом вызове)."""
+    def load_available_view_structures(self, force_reload: bool = False) -> dict | None:
+        """Возвращает визуальные раскладки из RAM или None при ошибке синтаксиса JSON."""
         if self._views_cache is not None and not force_reload:
             return self._views_cache
 
         available_views = {}
-        if not self.view_structs_dir.exists():
-            self._views_cache = available_views
-            return available_views
+        if self.view_structs_dir.exists():
+            for file_path in self.view_structs_dir.glob("*.json"):
+                try:
+                    with open(file_path, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                except Exception as e:
+                    self._views_cache = None
+                    self._notify_json_syntax_error(file_path, e)
+                    return None
 
-        for file_path in self.view_structs_dir.glob("*.json"):
-            try:
-                with open(file_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-            except Exception as e:
-                print(f"[CmdViewManager] Ошибка парсинга отображения {file_path.name}: {e}")
-                continue
-
-            view_name = file_path.stem
-            target_struct = str(data.get("Target_Structure", "")).strip() or view_name
-            available_views[view_name] = {
-                "target_structure": target_struct,
-                "top_bar": data.get("TopBar", []),
-                "cards": data.get("Cards", []),
-                "raw_data": data
-            }
+                view_name = file_path.stem
+                target_struct = str(data.get("Target_Structure", "")).strip() or view_name
+                available_views[view_name] = {
+                    "target_structure": target_struct,
+                    "top_bar": data.get("TopBar", []),
+                    "cards": data.get("Cards", []),
+                    "raw_data": data
+                }
 
         self._views_cache = available_views
         return available_views
@@ -108,11 +136,13 @@ class CmdViewManager:
     def load_pattern_names(self, protocol_name: str) -> list[str]:
         """Возвращает список названий сохраненных комплексных конфигураций."""
         data = self._read_file(protocol_name)
-        return list(data.keys())
+        return list(data.keys()) if data else []
 
-    def load_pattern_config(self, protocol_name: str, name: str) -> dict:
-        """Вычитывает конкретную конфигурацию маппингов по имени из RAM."""
-        data = self._read_file(protocol_name)
+    def load_pattern_config(self, protocol_name: str, name: str, force_reload: bool = False) -> dict | None:
+        """Вычитывает конфигурацию маппингов по имени (возвращает None при ошибке синтаксиса JSON)."""
+        data = self._read_file(protocol_name, force_reload=force_reload)
+        if data is None:
+            return None
         return data.get(name, {})
 
     @staticmethod
@@ -127,11 +157,15 @@ class CmdViewManager:
         for key in sorted(data.keys(), key=self._natural_sort_key):
             sorted_dict[key] = data[key]
         return sorted_dict
-# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 2 ИЗ 4) ===
+
+    # === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 2 ИЗ 4) ===
     def save_pattern(self, protocol_name: str, name: str, config: dict) -> bool:
         if not protocol_name or not name:
             return False
-        data = dict(self._read_file(protocol_name))
+        existing = self._read_file(protocol_name)
+        if existing is None:
+            return False
+        data = dict(existing)
         data[name] = config
         sorted_data = self._sort_patterns_dict(data)
         if self._write_file(protocol_name, sorted_data):
@@ -142,7 +176,10 @@ class CmdViewManager:
     def delete_patterns(self, protocol_name: str, names: list[str]) -> bool:
         if not protocol_name or not names:
             return False
-        data = dict(self._read_file(protocol_name))
+        existing = self._read_file(protocol_name)
+        if existing is None:
+            return False
+        data = dict(existing)
         for name in names:
             if name in data:
                 del data[name]
@@ -168,7 +205,7 @@ class CmdViewManager:
 
         return "Temp1" if max_num == 0 else f"Temp{max_num + 1}"
 
-    def _read_file(self, protocol_name: str, force_reload: bool = False) -> dict:
+    def _read_file(self, protocol_name: str, force_reload: bool = False) -> dict | None:
         if not protocol_name:
             return {}
         if protocol_name in self._mappings_cache and not force_reload:
@@ -183,8 +220,10 @@ class CmdViewManager:
                 loaded = json.load(f)
                 self._mappings_cache[protocol_name] = loaded
                 return loaded
-        except Exception:
-            return {}
+        except Exception as e:
+            self._mappings_cache.pop(protocol_name, None)
+            self._notify_json_syntax_error(file_path, e)
+            return None
 
     def _write_file(self, protocol_name: str, data: dict) -> bool:
         file_path = self._get_file_path(protocol_name)
@@ -225,7 +264,8 @@ class CmdViewManager:
             subprocess.Popen(f'explorer /select,"{normalized_path}"')
         else:
             subprocess.Popen(['xdg-open', os.path.dirname(normalized_path)])
-# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 3 ИЗ 4) ===
+
+    # === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 3 ИЗ 4) ===
     def create_binary_structure_template(self, struct_name: str) -> tuple[bool, str]:
         """Создает файл-заготовку бинарной структуры в папке Structures/ со всеми примерами и инструкцией наверху."""
         if not struct_name:
