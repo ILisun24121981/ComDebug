@@ -37,7 +37,7 @@ class CmdPatternsManager:
         self._reported_errors.clear()
 
     def _notify_json_syntax_error(self, file_path: pathlib.Path, err: Exception):
-        """Показывает окно с указанием файла шаблонов команд, строки и причины ошибки JSON."""
+        """Показывает окно с указанием файла шаблонов команд, строки и кнопкой 'Открыть'."""
         err_key = f"{file_path.resolve()}::{err}"
         if err_key in self._reported_errors:
             return
@@ -63,7 +63,28 @@ class CmdPatternsManager:
         app = QApplication.instance()
         if app is not None:
             parent_win = app.activeWindow()
-            QMessageBox.critical(parent_win, "Ошибка синтаксиса JSON", details)
+            msg_box = QMessageBox(parent_win)
+            msg_box.setIcon(QMessageBox.Icon.Critical)
+            msg_box.setWindowTitle("Ошибка синтаксиса JSON")
+            msg_box.setText(details)
+
+            btn_open = msg_box.addButton("Открыть", QMessageBox.ButtonRole.ActionRole)
+            msg_box.addButton("ОК", QMessageBox.ButtonRole.AcceptRole)
+            msg_box.exec()
+
+            if msg_box.clickedButton() == btn_open:
+                self._open_file_in_editor(file_path)
+
+    @staticmethod
+    def _open_file_in_editor(file_path: pathlib.Path):
+        """Открывает JSON-файл в программе по умолчанию в ОС."""
+        import os
+        import subprocess
+        normalized_path = os.path.abspath(str(file_path))
+        if os.name == 'nt':
+            os.startfile(normalized_path)
+        else:
+            subprocess.Popen(['xdg-open', normalized_path])
 
     def _get_file_path(self, protocol_name: str) -> pathlib.Path:
         """Возвращает полный путь к JSON-файлу шаблонов команд для указанного протокола."""

@@ -1,5 +1,6 @@
 {
   "//_COMMENT_//": "Визуальное отображение пакета FSK (папка ViewStructures/)",
+  "View_Name": "Пакеты отправляемые передатчиком",
   "Target_Structure": "FSK_TX_debug",
   "TopBar": [
     {

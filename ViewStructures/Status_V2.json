@@ -1,5 +1,6 @@
 {
   "//_COMMENT_//": "Визуальное отображение пакета Status_V2 (папка ViewStructures/)",
+  "View_Name": "Пакеты отдаваемый телесистеме на команду 0x2B",
   "Target_Structure": "Status_V2",
   "Cards": [
     {

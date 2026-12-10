@@ -1,4 +1,4 @@
-# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 1 ИЗ 4) ===
+# === ФАЙЛ: app/models/managers/CmdViewManager.py (ЧАСТЬ 1 ИЗ 4) ===
 import json
 import pathlib
 import sys
@@ -42,7 +42,7 @@ class CmdViewManager:
         self._reported_errors.clear()
 
     def _notify_json_syntax_error(self, file_path: pathlib.Path, err: Exception):
-        """Показывает диалоговое окно с точным указанием файла, строки и причины ошибки JSON."""
+        """Показывает диалоговое окно с точным указанием файла, строки и кнопкой 'Открыть'."""
         err_key = f"{file_path.resolve()}::{err}"
         if err_key in self._reported_errors:
             return
@@ -68,7 +68,28 @@ class CmdViewManager:
         app = QApplication.instance()
         if app is not None:
             parent_win = app.activeWindow()
-            QMessageBox.critical(parent_win, "Ошибка синтаксиса JSON", details)
+            msg_box = QMessageBox(parent_win)
+            msg_box.setIcon(QMessageBox.Icon.Critical)
+            msg_box.setWindowTitle("Ошибка синтаксиса JSON")
+            msg_box.setText(details)
+
+            btn_open = msg_box.addButton("Открыть", QMessageBox.ButtonRole.ActionRole)
+            msg_box.addButton("ОК", QMessageBox.ButtonRole.AcceptRole)
+            msg_box.exec()
+
+            if msg_box.clickedButton() == btn_open:
+                self._open_file_in_editor(file_path)
+
+    @staticmethod
+    def _open_file_in_editor(file_path: pathlib.Path):
+        """Открывает JSON-файл в программе по умолчанию в ОС."""
+        import os
+        import subprocess
+        normalized_path = os.path.abspath(str(file_path))
+        if os.name == 'nt':
+            os.startfile(normalized_path)
+        else:
+            subprocess.Popen(['xdg-open', normalized_path])
 
     def _get_file_path(self, protocol_name: str) -> pathlib.Path:
         return self.mappings_dir / f"{protocol_name}CmdViewMappings.json"
@@ -129,10 +150,12 @@ class CmdViewManager:
 
                 view_name = file_path.stem
                 target_struct = str(data.get("Target_Structure", "")).strip() or view_name
+                display_view_name = str(data.get("View_Name", "")).strip()
                 raw_colors = data.get("colors") if isinstance(data.get("colors"), dict) else {}
                 colors_map = {str(k).strip(): str(v).strip() for k, v in raw_colors.items()}
 
                 available_views[view_name] = {
+                    "view_name": display_view_name,
                     "target_structure": target_struct,
                     "top_bar": data.get("TopBar", []),
                     "cards": data.get("Cards", []),
@@ -439,88 +462,95 @@ class CmdViewManager:
             return True, str(bin_path)
         except Exception as e:
             return False, str(e)
-# === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 4 ИЗ 4 — КОНЕЦ ФАЙЛА) ===
-    def create_empty_structure_template(self, struct_name: str) -> tuple[bool, str]:
-        """Создает файл-заготовку визуального отображения в папке ViewStructures/ с инструкцией наверху."""
-        if not struct_name:
-            return False, "Имя структуры отображения пустое"
 
-        view_path = self.view_structs_dir / f"{struct_name}.json"
-        if view_path.exists():
-            return False, f"Файл отображения {struct_name}.json уже существует!"
 
-        view_template = {
-            "//_COMMENT_//": "ОПИСАНИЕ ВИЗУАЛЬНОГО ОТОБРАЖЕНИЯ (папка ViewStructures/). Определяет TopBar и карточки Cards.",
-            "//_VIEW_GUIDE_//": [
-                "1. 'Target_Structure': имя файла из папки 'Structures/' без '.json'.",
-                "2. 'TopBar': список плашек наверху {'source': '<имя_поля_или_id>', 'label': '<подпись>'}.",
-                "3. 'Cards': массив карточек ('label', 'show_mode': 'always' | 'on_data', 'items').",
-                "   В 'items': {'field': 'Temp', 'label': '...'}, {'bitfields_of': 'Status_Word', 'exclude': [...]}, {'block': 'sw_payload', 'exclude': [...]}."
-            ],
-            "Target_Structure": "Struct1",
-            "TopBar": [
-                {"source": "disc_packet_type", "label": "Тип пакета"},
-                {"source": "VarDataFlag", "label": "Метод расшифровки"}
-            ],
-            "Cards": [
-                {
-                    "label": "Основные параметры",
-                    "show_mode": "always",
-                    "items": [
-                        {"field": "Temp", "label": "Температура (°C)"},
-                        {"block": "sw_payload", "exclude": ["PadBits"]},
-                        {"field": "Packet_Counter", "label": "Счетчик пакетов"}
-                    ]
-                },
-                {
-                    "label": "Статусы прибора",
-                    "show_mode": "on_data",
-                    "items": [
-                        {"bitfields_of": "Status_Word", "exclude": ["Reserve_Bits"]}
-                    ]
-                }
-            ]
-        }
+# === ФАЙЛ: app/models/managers/CmdViewManager.py (ЧАСТЬ 4 ИЗ 4 — КОНЕЦ ФАЙЛА) ===
+def create_empty_structure_template(self, struct_name: str) -> tuple[bool, str]:
+    """Создает файл-заготовку визуального отображения в папке ViewStructures/ с инструкцией наверху."""
+    if not struct_name:
+        return False, "Имя структуры отображения пустое"
 
-        try:
-            with open(view_path, "w", encoding="utf-8") as f:
-                json.dump(view_template, f, ensure_ascii=False, indent=2)
-            self._views_cache = None
-            self._reveal_file_in_explorer(view_path)
-            return True, str(view_path)
-        except Exception as e:
-            return False, str(e)
+    view_path = self.view_structs_dir / f"{struct_name}.json"
+    if view_path.exists():
+        return False, f"Файл отображения {struct_name}.json уже существует!"
 
-    def delete_binary_structures(self, names: list[str]) -> bool:
-        """Удаляет выбранные JSON-файлы бинарных структур из папки Structures/."""
-        if not names or not self.structures_dir.exists():
-            return False
-        deleted_any = False
-        for name in names:
-            file_path = self.structures_dir / f"{name}.json"
-            if file_path.exists():
-                try:
-                    file_path.unlink()
-                    deleted_any = True
-                except Exception as e:
-                    print(f"[CmdViewManager] Ошибка удаления {file_path.name}: {e}")
-        if deleted_any:
-            self._structures_cache = None
-        return deleted_any
+    view_template = {
+        "//_COMMENT_//": "ОПИСАНИЕ ВИЗУАЛЬНОГО ОТОБРАЖЕНИЯ (папка ViewStructures/). Определяет View_Name, TopBar и карточки Cards.",
+        "//_VIEW_GUIDE_//": [
+            "1. 'View_Name': человекочитаемый заголовок окна отображения.",
+            "2. 'Target_Structure': имя файла из папки 'Structures/' без '.json'.",
+            "3. 'TopBar': список плашек наверху {'source': '<имя_поля_или_id>', 'label': '<подпись>'}.",
+            "4. 'Cards': массив карточек ('label', 'show_mode': 'always' | 'on_data', 'items').",
+            "   В 'items': {'field': 'Temp', 'label': '...'}, {'bitfields_of': 'Status_Word', 'exclude': [...]}, {'block': 'sw_payload', 'exclude': [...]}."
+        ],
+        "View_Name": "Название отображения",
+        "Target_Structure": "Struct1",
+        "TopBar": [
+            {"source": "disc_packet_type", "label": "Тип пакета"},
+            {"source": "VarDataFlag", "label": "Метод расшифровки"}
+        ],
+        "Cards": [
+            {
+                "label": "Основные параметры",
+                "show_mode": "always",
+                "items": [
+                    {"field": "Temp", "label": "Температура (°C)"},
+                    {"block": "sw_payload", "exclude": ["PadBits"]},
+                    {"field": "Packet_Counter", "label": "Счетчик пакетов"}
+                ]
+            },
+            {
+                "label": "Статусы прибора",
+                "show_mode": "on_data",
+                "items": [
+                    {"bitfields_of": "Status_Word", "exclude": ["Reserve_Bits"]}
+                ]
+            }
+        ]
+    }
 
-    def delete_view_structures(self, names: list[str]) -> bool:
-        """Удаляет выбранные JSON-файлы визуальных отображений из папки ViewStructures/."""
-        if not names or not self.view_structs_dir.exists():
-            return False
-        deleted_any = False
-        for name in names:
-            file_path = self.view_structs_dir / f"{name}.json"
-            if file_path.exists():
-                try:
-                    file_path.unlink()
-                    deleted_any = True
-                except Exception as e:
-                    print(f"[CmdViewManager] Ошибка удаления {file_path.name}: {e}")
-        if deleted_any:
-            self._views_cache = None
-        return deleted_any
+    try:
+        with open(view_path, "w", encoding="utf-8") as f:
+            json.dump(view_template, f, ensure_ascii=False, indent=2)
+        self._views_cache = None
+        self._reveal_file_in_explorer(view_path)
+        return True, str(view_path)
+    except Exception as e:
+        return False, str(e)
+
+
+def delete_binary_structures(self, names: list[str]) -> bool:
+    """Удаляет выбранные JSON-файлы бинарных структур из папки Structures/."""
+    if not names or not self.structures_dir.exists():
+        return False
+    deleted_any = False
+    for name in names:
+        file_path = self.structures_dir / f"{name}.json"
+        if file_path.exists():
+            try:
+                file_path.unlink()
+                deleted_any = True
+            except Exception as e:
+                print(f"[CmdViewManager] Ошибка удаления {file_path.name}: {e}")
+    if deleted_any:
+        self._structures_cache = None
+    return deleted_any
+
+
+def delete_view_structures(self, names: list[str]) -> bool:
+    """Удаляет выбранные JSON-файлы визуальных отображений из папки ViewStructures/."""
+    if not names or not self.view_structs_dir.exists():
+        return False
+    deleted_any = False
+    for name in names:
+        file_path = self.view_structs_dir / f"{name}.json"
+        if file_path.exists():
+            try:
+                file_path.unlink()
+                deleted_any = True
+            except Exception as e:
+                print(f"[CmdViewManager] Ошибка удаления {file_path.name}: {e}")
+    if deleted_any:
+        self._views_cache = None
+    return deleted_any
+

@@ -1,11 +1,14 @@
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 1 ИЗ 16) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 1 ИЗ 17) ===
+import datetime
+import re
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QMenu, QWidgetAction, QCheckBox,
     QLabel, QLineEdit, QScrollArea, QWidget, QFrame, QPushButton, QRadioButton,
-    QButtonGroup, QSizePolicy
+    QButtonGroup, QSizePolicy, QMessageBox
 )
 from PyQt6.QtGui import QFont, QFontMetrics, QPainter, QCursor, QColor
 from PyQt6.QtCore import Qt, pyqtSlot, pyqtSignal, QSize
+from app.models.managers.LogManager import LogManager
 
 
 class VerticalLabel(QLabel):
@@ -74,7 +77,7 @@ class CardResizeGrip(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             self._dragging = False
         super().mouseReleaseEvent(event)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 16) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 17) ===
 class DescriptionTooltipPopup(QFrame):
     """Всплывающая подсказка с тонкой равномерной рамкой 1px по всему периметру."""
     _instance = None
@@ -202,12 +205,216 @@ class ParamDescriptionLabel(QLabel):
         if self._description:
             DescriptionTooltipPopup.hide_tooltip()
         super().leaveEvent(event)
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 16) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 17) ===
+class CardLogNameDialog(QDialog):
+    """
+    Модальное окно ввода префикса имени файла лога:
+    - ОК: принимает введенный префикс (если пусто — без префикса).
+    - Крестик (X) / Esc: переходит дальше без добавления префикса.
+    - Отменить запись: отменяет запуск лога и снимает галочку с чекбокса.
+    """
+
+    def __init__(self, base_filename: str, max_prefix_len: int, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Название файла лога")
+        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self.setFixedWidth(440)
+
+        self.max_prefix_len = max(0, int(max_prefix_len))
+        self.user_prefix = ""
+        self.was_cancelled = False
+        self._last_valid_text = ""
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(8)
+
+        lbl_prompt = QLabel("Введите название (префикс) для файлов лога:")
+        lbl_prompt.setStyleSheet("font-weight: bold; color: #123E4A; font-size: 12px;")
+        layout.addWidget(lbl_prompt)
+
+        lbl_base = QLabel(f"Шаблон имени файла: {base_filename}")
+        lbl_base.setWordWrap(True)
+        lbl_base.setStyleSheet("color: #555555; font-size: 11px;")
+        layout.addWidget(lbl_base)
+
+        self.lbl_limit = QLabel()
+        self.lbl_limit.setStyleSheet("color: #1D6477; font-size: 11px; font-weight: bold;")
+        layout.addWidget(self.lbl_limit)
+
+        self.name_input = QLineEdit()
+        self.name_input.setPlaceholderText("Например: Тест_прогон_1 (можно оставить пустым)")
+        self.name_input.setStyleSheet(
+            "border: 1px solid #999999; border-radius: 3px; padding: 4px 6px; "
+            "font-size: 12px; background-color: #FFFFFF; color: #000000;"
+        )
+        if self.max_prefix_len <= 0:
+            self.name_input.setEnabled(False)
+        self.name_input.textEdited.connect(self._on_text_edited)
+        layout.addWidget(self.name_input)
+
+        self.lbl_warning = QLabel("")
+        self.lbl_warning.setWordWrap(True)
+        self.lbl_warning.setStyleSheet("color: #D9534F; font-size: 11px; font-weight: bold;")
+        self.lbl_warning.setVisible(False)
+        layout.addWidget(self.lbl_warning)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+
+        self.btn_ok = QPushButton("ОК")
+        self.btn_ok.setDefault(True)
+        self.btn_ok.setFixedWidth(90)
+        self.btn_ok.setStyleSheet(
+            "QPushButton { background-color: #1D6477; color: #FFFFFF; font-weight: bold; "
+            "border-radius: 3px; padding: 5px 12px; }"
+            "QPushButton:hover { background-color: #154B59; }"
+        )
+        self.btn_ok.clicked.connect(self._on_ok_clicked)
+        btn_row.addWidget(self.btn_ok)
+
+        self.btn_cancel = QPushButton("Отменить запись")
+        self.btn_cancel.setFixedWidth(125)
+        self.btn_cancel.setStyleSheet(
+            "QPushButton { background-color: #F2F2F2; color: #333333; border: 1px solid #BBBBBB; "
+            "border-radius: 3px; padding: 5px 12px; }"
+            "QPushButton:hover { background-color: #E2E2E2; }"
+        )
+        self.btn_cancel.clicked.connect(self._on_cancel_clicked)
+        btn_row.addWidget(self.btn_cancel)
+
+        layout.addLayout(btn_row)
+        self._update_counter_label(0)
+
+    def _update_counter_label(self, current_len: int):
+        remaining = max(0, self.max_prefix_len - current_len)
+        self.lbl_limit.setText(
+            f"Допустимо символов: {self.max_prefix_len} (введено: {current_len}, осталось: {remaining})"
+        )
+
+    def _on_text_edited(self, text: str):
+        if re.search(r'[\\/:*?"<>|]', text):
+            cleaned = re.sub(r'[\\/:*?"<>|]+', "", text)
+            self.name_input.blockSignals(True)
+            self.name_input.setText(cleaned)
+            self.name_input.blockSignals(False)
+            text = cleaned
+            self.lbl_warning.setText("Символы \\ / : * ? \" < > | запрещены в имени файла.")
+            self.lbl_warning.setVisible(True)
+        else:
+            self.lbl_warning.setVisible(False)
+
+        if len(text) > self.max_prefix_len:
+            truncated = text[:self.max_prefix_len]
+            self.name_input.blockSignals(True)
+            self.name_input.setText(truncated)
+            self.name_input.blockSignals(False)
+            self._last_valid_text = truncated
+            self._update_counter_label(len(truncated))
+            self.lbl_warning.setText(
+                f"Достигнуто максимальное ограничение длины имени файла ({self.max_prefix_len} симв.). Ввод остановлен."
+            )
+            self.lbl_warning.setVisible(True)
+        else:
+            self._last_valid_text = text
+            self._update_counter_label(len(text))
+
+    def _on_ok_clicked(self):
+        self.user_prefix = self.name_input.text().strip()
+        self.was_cancelled = False
+        self.accept()
+
+    def _on_cancel_clicked(self):
+        self.user_prefix = ""
+        self.was_cancelled = True
+        self.reject()
+
+    def reject(self):
+        """Закрытие крестиком (X) или Esc — запускаем запись лога без добавления префикса."""
+        if not self.was_cancelled:
+            self.user_prefix = ""
+        super().reject()
+
+class CardLogSelectionDialog(QDialog):
+    """Модальное окно выбора карточек, для которых ведется запись лога."""
+
+    def __init__(self, cards_list: list[dict], is_editing_active: bool = False, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Выбор карточек для записи лога")
+        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self.setMinimumWidth(360)
+
+        self.selected_cards: list[dict] = []
+        self._card_checkboxes: list[tuple[QCheckBox, dict]] = []
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(8)
+
+        lbl_title = QLabel("Отметьте карточки для записи логов:")
+        lbl_title.setStyleSheet("font-weight: bold; color: #123E4A; font-size: 12px;")
+        layout.addWidget(lbl_title)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setMaximumHeight(280)
+        scroll.setStyleSheet("QScrollArea { border: 1px solid #CCCCCC; border-radius: 3px; background-color: #FFFFFF; }")
+
+        list_widget = QWidget()
+        list_widget.setStyleSheet("background-color: #FFFFFF;")
+        list_layout = QVBoxLayout(list_widget)
+        list_layout.setContentsMargins(10, 8, 10, 8)
+        list_layout.setSpacing(6)
+
+        for card_ui in cards_list:
+            cb = QCheckBox(card_ui["base_label"])
+            cb.setChecked(bool(card_ui.get("is_logging", False)) if is_editing_active else True)
+            cb.setStyleSheet("QCheckBox { color: #000000; font-size: 12px; spacing: 8px; }")
+            list_layout.addWidget(cb)
+            self._card_checkboxes.append((cb, card_ui))
+
+        list_layout.addStretch()
+        scroll.setWidget(list_widget)
+        layout.addWidget(scroll)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+
+        self.btn_ok = QPushButton("ОК")
+        self.btn_ok.setDefault(True)
+        self.btn_ok.setFixedWidth(90)
+        self.btn_ok.setStyleSheet(
+            "QPushButton { background-color: #1D6477; color: #FFFFFF; font-weight: bold; "
+            "border-radius: 3px; padding: 5px 12px; }"
+            "QPushButton:hover { background-color: #154B59; }"
+        )
+        self.btn_ok.clicked.connect(self._on_ok)
+        btn_row.addWidget(self.btn_ok)
+
+        cancel_text = "Отмена" if is_editing_active else "Отменить запись"
+        self.btn_cancel = QPushButton(cancel_text)
+        self.btn_cancel.setFixedWidth(125)
+        self.btn_cancel.setStyleSheet(
+            "QPushButton { background-color: #F2F2F2; color: #333333; border: 1px solid #BBBBBB; "
+            "border-radius: 3px; padding: 5px 12px; }"
+            "QPushButton:hover { background-color: #E2E2E2; }"
+        )
+        self.btn_cancel.clicked.connect(self.reject)
+        btn_row.addWidget(self.btn_cancel)
+
+        layout.addLayout(btn_row)
+
+    def _on_ok(self):
+        self.selected_cards = [card_ui for cb, card_ui in self._card_checkboxes if cb.isChecked()]
+        self.accept()
+
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 4 ИЗ 17) ===
 class StructuresDisplayView(QDialog):
     """
     Визуальный монитор декомпозиции данных (MVC View).
-    Поддерживает 'all_data', 'sync_history', индивидуальные форматы в TopBar,
-    описания 'description', подсветку названий 'color' и 'colors', левую док-панель и прокрутку истории.
+    Поддерживает 'View_Name', 'all_data', 'sync_history', индивидуальные форматы в TopBar,
+    описания 'description', подсветку названий 'color' и 'colors', централизованную запись логов,
+    левую док-панель и прокрутку истории.
     """
 
     MIN_CARD_WIDTH = 220
@@ -232,15 +439,19 @@ class StructuresDisplayView(QDialog):
             | Qt.WindowType.WindowMaximizeButtonHint
             | Qt.WindowType.WindowCloseButtonHint
         )
-        self.setWindowTitle("Монитор декомпозиции структур данных")
 
         self.view_definitions = view_definitions
         self.all_structures = all_structures or {}
         self.history_model = None
+        self.card_log_manager = LogManager()
+        self.is_global_logging = False
+        self._active_log_prefix = ""
 
         self.topbar_registry = {}
         self.cards_registry = {}
         self._ordered_cards = []
+
+        self.setWindowTitle(self._resolve_window_title(active_mappings, view_definitions))
 
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(10, 10, 10, 10)
@@ -252,9 +463,20 @@ class StructuresDisplayView(QDialog):
             QLabel { border: none; background: transparent; color: #123E4A; font-size: 12px; font-weight: bold; }
         """)
         self.topbar_layout = QHBoxLayout(self.topbar_frame)
-        self.topbar_layout.setContentsMargins(10, 6, 10, 6)
-        self.topbar_layout.setSpacing(18)
-        self.topbar_frame.setVisible(False)
+        self.topbar_layout.setContentsMargins(8, 5, 10, 5)
+        self.topbar_layout.setSpacing(14)
+
+        self.btn_view_menu = QPushButton("⋮")
+        self.btn_view_menu.setFixedSize(22, 22)
+        self.btn_view_menu.setToolTip("Настройки отображения и записи логов")
+        self.btn_view_menu.setStyleSheet(
+            "QPushButton { border: 1px solid #B0C4CE; border-radius: 2px; background-color: #FFFFFF; "
+            "color: #1D6477; font-weight: bold; font-size: 14px; padding: 0px; }"
+            "QPushButton:hover { background-color: #D0E6EE; border-color: #1D6477; }"
+        )
+        self.btn_view_menu.clicked.connect(self._open_view_settings_menu)
+        self.topbar_layout.addWidget(self.btn_view_menu)
+
         main_layout.addWidget(self.topbar_frame)
 
         workspace_widget = QWidget()
@@ -296,12 +518,176 @@ class StructuresDisplayView(QDialog):
         self._adjust_window_size()
         self._relayout_cards()
 
+    @staticmethod
+    def _resolve_window_title(active_mappings: dict, view_definitions: dict) -> str:
+        """Формирует заголовок окна из поля 'View_Name' активных представлений."""
+        used_views = sorted(set(active_mappings.values()))
+        titles = []
+        for v_key in used_views:
+            v_meta = view_definitions.get(v_key, {})
+            custom_name = str(v_meta.get("view_name", "")).strip()
+            if custom_name and custom_name not in titles:
+                titles.append(custom_name)
+        if titles:
+            return " — ".join(titles)
+        return "Монитор декомпозиции структур данных"
+
+    def _open_view_settings_menu(self):
+        """Меню отображения (кнопка ⋮ в левом верхнем углу окна)."""
+        menu = QMenu(self)
+        menu.setStyleSheet("""
+            QMenu {
+                background-color: #FFFFFF;
+                border: 1px solid #999999;
+                padding: 4px;
+                font-size: 11px;
+                color: #000000;
+            }
+        """)
+
+        box = QWidget(menu)
+        vbox = QVBoxLayout(box)
+        vbox.setContentsMargins(10, 6, 10, 6)
+        vbox.setSpacing(4)
+
+        chk_log = QCheckBox("Запись лога")
+        chk_log.setChecked(self.is_global_logging)
+        chk_log.setStyleSheet("QCheckBox { color: #000000; font-size: 11px; font-weight: bold; spacing: 6px; }")
+        chk_log.toggled.connect(
+            lambda checked, cb=chk_log, m=menu: self._handle_global_logging_toggle(checked, cb, m)
+        )
+        vbox.addWidget(chk_log)
+
+        act = QWidgetAction(menu)
+        act.setDefaultWidget(box)
+        menu.addAction(act)
+
+        pos = self.btn_view_menu.mapToGlobal(self.btn_view_menu.rect().bottomLeft())
+        menu.exec(pos)
+
+    def _stop_all_cards_logging(self):
+        self.is_global_logging = False
+        self._active_log_prefix = ""
+        for card_ui in self._ordered_cards:
+            card_ui["is_logging"] = False
+            card_ui["log_file_path"] = None
+            card_ui["log_headers"] = []
+            card_ui["title_lbl"].setText(card_ui["base_label"].upper())
+            self._recalculate_card_widths(card_ui)
+
+    def _handle_global_logging_toggle(self, enabled: bool, checkbox: QCheckBox, menu: QMenu):
+        menu.close()
+        visible_cards = [c for c in self._ordered_cards if c.get("visible", True)]
+        if not visible_cards:
+            self._stop_all_cards_logging()
+            return
+
+        if self.is_global_logging and not enabled:
+            select_dlg = CardLogSelectionDialog(visible_cards, is_editing_active=True, parent=self)
+            if select_dlg.exec() != QDialog.DialogCode.Accepted:
+                return
+
+            started_any = False
+            for card_ui in self._ordered_cards:
+                if card_ui not in select_dlg.selected_cards:
+                    card_ui["is_logging"] = False
+                    card_ui["log_file_path"] = None
+                    card_ui["log_headers"] = []
+                    card_ui["title_lbl"].setText(card_ui["base_label"].upper())
+                    self._recalculate_card_widths(card_ui)
+                    continue
+
+                if card_ui.get("is_logging") and card_ui.get("log_file_path"):
+                    started_any = True
+                    continue
+
+                v_name = card_ui.get("view_name", "View")
+                base_filename, _ = self.card_log_manager.prepare_card_log_naming(v_name, card_ui["base_label"])
+                log_path = self.card_log_manager.build_card_log_path(base_filename, self._active_log_prefix)
+                last_rows = card_ui.get("last_rows", [])
+                headers = [r.get("display_label") or r.get("param_name", "") for r in last_rows]
+                if headers and not self.card_log_manager.write_card_log_header(log_path, headers):
+                    continue
+
+                card_ui["is_logging"] = True
+                card_ui["log_file_path"] = log_path
+                card_ui["log_headers"] = list(headers)
+                card_ui["title_lbl"].setText(
+                    f"{card_ui['base_label'].upper()} <span style='color:#D9534F;'>● REC</span>")
+                self._recalculate_card_widths(card_ui)
+                started_any = True
+
+            self.is_global_logging = started_any
+            if not started_any:
+                self._active_log_prefix = ""
+            return
+
+        if not enabled:
+            self._stop_all_cards_logging()
+            return
+
+        min_max_prefix = 255
+        sample_base_name = ""
+        for card_ui in visible_cards:
+            v_name = card_ui.get("view_name", "View")
+            b_name, max_len = self.card_log_manager.prepare_card_log_naming(v_name, card_ui["base_label"])
+            if max_len < min_max_prefix:
+                min_max_prefix = max_len
+                sample_base_name = b_name
+
+        name_dlg = CardLogNameDialog(sample_base_name, min_max_prefix, parent=self)
+        name_dlg.exec()
+
+        if name_dlg.was_cancelled:
+            self._stop_all_cards_logging()
+            return
+
+        chosen_prefix = name_dlg.user_prefix
+
+        select_dlg = CardLogSelectionDialog(visible_cards, is_editing_active=False, parent=self)
+        if select_dlg.exec() != QDialog.DialogCode.Accepted or not select_dlg.selected_cards:
+            self._stop_all_cards_logging()
+            return
+
+        started_any = False
+        for card_ui in self._ordered_cards:
+            if card_ui not in select_dlg.selected_cards:
+                card_ui["is_logging"] = False
+                card_ui["log_file_path"] = None
+                card_ui["log_headers"] = []
+                card_ui["title_lbl"].setText(card_ui["base_label"].upper())
+                continue
+
+            v_name = card_ui.get("view_name", "View")
+            base_filename, _ = self.card_log_manager.prepare_card_log_naming(v_name, card_ui["base_label"])
+            log_path = self.card_log_manager.build_card_log_path(base_filename, chosen_prefix)
+
+            last_rows = card_ui.get("last_rows", [])
+            headers = [r.get("display_label") or r.get("param_name", "") for r in last_rows]
+
+            if headers:
+                if not self.card_log_manager.write_card_log_header(log_path, headers):
+                    QMessageBox.critical(self, "Ошибка записи лога", f"Не удалось создать файл:\n{log_path}")
+                    continue
+
+            card_ui["is_logging"] = True
+            card_ui["log_file_path"] = log_path
+            card_ui["log_headers"] = list(headers)
+            card_ui["title_lbl"].setText(
+                f"{card_ui['base_label'].upper()} <span style='color:#D9534F;'>● REC</span>")
+            self._recalculate_card_widths(card_ui)
+            started_any = True
+
+        self.is_global_logging = started_any
+        self._active_log_prefix = chosen_prefix if started_any else ""
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._relayout_cards()
 
     def closeEvent(self, event):
         DescriptionTooltipPopup.hide_tooltip()
+        self._stop_all_cards_logging()
         super().closeEvent(event)
 
     def set_history_model(self, history_model):
@@ -314,7 +700,8 @@ class StructuresDisplayView(QDialog):
         """Скрывает предупреждение о несохранённом шаблоне после сохранения конфигурации."""
         if hasattr(self, "unsaved_label"):
             self.unsaved_label.setVisible(False)
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 4 ИЗ 16) ===
+
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 5 ИЗ 17) ===
     def _create_card_frame(
         self,
         title_text: str,
@@ -476,7 +863,7 @@ class StructuresDisplayView(QDialog):
             or card_meta.get("all_data", False)
             or card_meta.get("keep_rows", False)
         )
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 5 ИЗ 16) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 17) ===
     def _open_card_settings_menu(self, view_name: str, card_idx: int, anchor_btn: QPushButton):
         cards_list = self.cards_registry.get(view_name, [])
         if not (0 <= card_idx < len(cards_list)):
@@ -636,11 +1023,7 @@ class StructuresDisplayView(QDialog):
         if self._is_sync_history_relevant(card_ui["meta"]):
             chk_sync = QCheckBox("Синхронно")
             chk_sync.setChecked(bool(card_ui.get("sync_history", False)))
-            chk_sync.setStyleSheet("""
-                QCheckBox { color: #000000; font-size: 11px; font-weight: normal; spacing: 6px; }
-                QCheckBox::indicator { width: 13px; height: 13px; border: 1px solid #777777; border-radius: 2px; background-color: #FFFFFF; }
-                QCheckBox::indicator:checked { background-color: #1D6477; border-color: #1D6477; }
-            """)
+            chk_sync.setStyleSheet("QCheckBox { color: #000000; font-size: 11px; font-weight: normal; spacing: 6px; }")
             chk_sync.toggled.connect(
                 lambda checked: self._handle_card_sync_history_toggle(view_name, card_idx, checked)
             )
@@ -657,7 +1040,9 @@ class StructuresDisplayView(QDialog):
 
         pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft())
         menu.exec(pos)
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 16) ===
+
+
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 7 ИЗ 17) ===
     @staticmethod
     def _clear_card_grids(card_ui: dict):
         ui = card_ui["ui_refs"]
@@ -744,7 +1129,8 @@ class StructuresDisplayView(QDialog):
         for lbl in lbl_widgets:
             lbl.setFixedWidth(max_lbl_w)
 
-        title_min_w = lbl_metrics.horizontalAdvance(card_ui["title_lbl"].text()) + 76
+        plain_title = f"{card_ui['base_label'].upper()} ● REC" if card_ui.get("is_logging") else card_ui["base_label"].upper()
+        title_min_w = lbl_metrics.horizontalAdvance(plain_title) + 76
         fixed_part_w = max_lbl_w + self.GRID_SPACING + max_val_w
         hist_content_w = hist_cols * max_val_w + max(0, hist_cols - 1) * self.GRID_SPACING
         total_grid_w = fixed_part_w + (self.GRID_SPACING + hist_content_w if hist_cols > 0 else 0)
@@ -789,7 +1175,7 @@ class StructuresDisplayView(QDialog):
             frame.updateGeometry()
             return True
         return False
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 7 ИЗ 16) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 17) ===
     @staticmethod
     def _resolve_color_alias(raw_color: str, palette: dict = None) -> str:
         """Если raw_color — псевдоним из словаря colors, возвращает его HEX-код, иначе сам raw_color."""
@@ -914,13 +1300,14 @@ class StructuresDisplayView(QDialog):
         ui_refs["fixed_widget"].show()
         ui_refs["hist_widget"].show()
         return inputs_map, label_widgets, row_labels_map
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 16) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9 ИЗ 17) ===
     def _build_all_views(self, active_mappings: dict, view_definitions: dict):
         used_view_names = set(active_mappings.values())
         if not used_view_names:
             empty_lbl = QLabel("В текущей конфигурации отображения нет назначенных представлений View.")
             empty_lbl.setStyleSheet("color: #666666; font-style: italic; font-size: 13px;")
             self.horizontal_layout.addWidget(empty_lbl)
+            self.topbar_layout.addStretch()
             return
 
         for view_name in sorted(used_view_names):
@@ -955,7 +1342,6 @@ class StructuresDisplayView(QDialog):
                     "format": tb_fmt,
                     "info": None
                 }
-                self.topbar_frame.setVisible(True)
 
             for card_idx, card_meta in enumerate(view_meta.get("cards", [])):
                 if not isinstance(card_meta, dict):
@@ -982,6 +1368,7 @@ class StructuresDisplayView(QDialog):
                 is_initially_active = is_visible_cfg and (show_mode != "on_data")
 
                 card_entry = {
+                    "view_name": view_name,
                     "card_idx": card_idx,
                     "meta": card_meta,
                     "base_label": c_label,
@@ -1009,9 +1396,9 @@ class StructuresDisplayView(QDialog):
                 self._ordered_cards.append(card_entry)
                 self.horizontal_layout.addWidget(frame)
 
-        if self.topbar_frame.isVisible():
-            self.topbar_layout.addStretch()
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9 ИЗ 16) ===
+        self.topbar_layout.addStretch()
+
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 17) ===
     def _relayout_cards(self):
         while self.collapsed_dock_layout.count():
             item = self.collapsed_dock_layout.takeAt(0)
@@ -1076,7 +1463,7 @@ class StructuresDisplayView(QDialog):
             else:
                 v_map[int_k] = str(entry)
         return v_map, c_map
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 16) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 11 ИЗ 17) ===
     def _collect_schema_for_structure(
         self,
         struct_name: str,
@@ -1211,7 +1598,7 @@ class StructuresDisplayView(QDialog):
 
         visited.discard(struct_name)
         return all_fields, bf_by_parent, fields_by_block, palette
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 11 ИЗ 16) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 12 ИЗ 17) ===
     @staticmethod
     def _apply_view_item_override(base_meta: dict, override_meta: dict) -> dict:
         """Накладывает переопределения из ViewStructures (description, color, values) поверх схемы."""
@@ -1323,7 +1710,7 @@ class StructuresDisplayView(QDialog):
                         })
 
         return rows
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 12 ИЗ 16) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 13 ИЗ 17) ===
     @staticmethod
     def _resolve_card_rows_from_data(card_meta: dict, unpacked_data: dict) -> list[dict]:
         items_dict = unpacked_data.get("items", {})
@@ -1404,7 +1791,7 @@ class StructuresDisplayView(QDialog):
                         })
 
         return rows
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 13 ИЗ 16) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 14 ИЗ 17) ===
     def _adjust_window_size(self):
         visible_widths = []
         for card_ui in self._ordered_cards:
@@ -1520,7 +1907,7 @@ class StructuresDisplayView(QDialog):
         card_ui["last_rows"] = reset_rows
 
         self._render_card_values(view_name, card_ui)
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 14 ИЗ 16) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 15 ИЗ 17) ===
     @staticmethod
     def _get_card_branch_key(card_meta: dict, rows: list[dict]) -> tuple:
         has_block = any(isinstance(it, dict) and "block" in it for it in card_meta.get("items", []))
@@ -1609,7 +1996,7 @@ class StructuresDisplayView(QDialog):
         if "int64" in f_type_clean or "long long" in f_type_clean:
             return value if value < 9223372036854775808 else value - 18446744073709551616
         return value
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 15 ИЗ 16) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 16 ИЗ 17) ===
     @staticmethod
     def _format_value(value, f_type: str, fmt: str, values_map: dict = None) -> str:
         if isinstance(value, float):
@@ -1655,7 +2042,36 @@ class StructuresDisplayView(QDialog):
         if values_map and dec_val in values_map:
             return f"{dec_val} ({values_map[dec_val]})"
         return str(dec_val)
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 16 ИЗ 16 — КОНЕЦ ФАЙЛА) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 17 ИЗ 17 — КОНЕЦ ФАЙЛА) ===
+    def _record_card_telemetry_log_line(self, card_ui: dict, effective_rows: list[dict]):
+        """Записывает строку времени и значений карточки в открытый текстовый лог."""
+        if not card_ui.get("is_logging") or not card_ui.get("log_file_path"):
+            return
+
+        log_path = card_ui["log_file_path"]
+        fmt_type = card_ui.get("format", "dec")
+        current_headers = [r.get("display_label") or r.get("param_name", "") for r in effective_rows]
+
+        if not card_ui.get("log_headers"):
+            if not self.card_log_manager.write_card_log_header(log_path, current_headers):
+                return
+            card_ui["log_headers"] = list(current_headers)
+
+        row_by_header = {}
+        for r_info in effective_rows:
+            hdr = r_info.get("display_label") or r_info.get("param_name", "")
+            val = r_info.get("value")
+            if val is not None:
+                row_by_header[hdr] = self._format_value(
+                    val, r_info["type"], fmt_type, r_info.get("values_map", {})
+                )
+            else:
+                row_by_header[hdr] = "—"
+
+        ordered_values = [row_by_header.get(h, "—") for h in card_ui["log_headers"]]
+        ts_str = datetime.datetime.now().strftime("%H:%M:%S.%f")[:-3]
+        self.card_log_manager.append_card_log_row(log_path, ts_str, ordered_values)
+
     @pyqtSlot(str, dict)
     def update_view_data(self, view_name: str, unpacked_data: dict):
         items_dict = unpacked_data.get("items", {})
@@ -1740,3 +2156,4 @@ class StructuresDisplayView(QDialog):
 
             card_ui["last_rows"] = effective_rows
             self._render_card_values(view_name, card_ui)
+            self._record_card_telemetry_log_line(card_ui, effective_rows)

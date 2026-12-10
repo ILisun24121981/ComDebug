@@ -243,8 +243,10 @@ class SetCmdDataViewController(QObject):
             active_mappings=active_mappings,
             view_definitions=view_definitions,
             is_unsaved=is_unsaved,
-            parent=self.view,
+            parent=None,
             all_structures=all_structures
         )
+        self.live_display_dialog = dialog
+        dialog.destroyed.connect(self._on_display_dialog_destroyed)
         self.display_math_controller.set_active_display_dialog(dialog)
         dialog.show()

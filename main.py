@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import QApplication
 from app.models.managers.ConfigManager import ConfigManager
 from app.views.MainWindow import MainWindow
 from app.controllers.ApplicationController import ApplicationController
+from app.views.AppStyle import AppProxyStyle
 
 
 def get_base_dir() -> pathlib.Path:
@@ -78,6 +79,7 @@ def main():
 
     # 1. Инициализируем центральную модель конфигураций (Model)
     config_manager = ConfigManager()
+    app.setStyle(AppProxyStyle())
 
     # 2. Инициализируем главное окно (View Container)
     main_window = MainWindow()

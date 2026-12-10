@@ -1,5 +1,6 @@
 {
   "//_COMMENT_//": "Визуальное отображение пакета PacketTechParam_V2_gamma16 (папка ViewStructures/)",
+  "View_Name": "Пакеты отдаваемый телесистеме на команду 0x2A",
   "Target_Structure": "PacketTechParam_V2_gamma16",
   "Cards": [
     {
