@@ -15,8 +15,7 @@ class AutoPollingPatternsManager:
         if getattr(sys, 'frozen', False):
             base_dir = pathlib.Path(sys.executable).resolve().parent
         else:
-            base_dir = pathlib.Path(".").resolve()
-
+            base_dir = pathlib.Path(__file__).resolve().parents[3]
         self.config_dir = base_dir / "Config"
         self.config_dir.mkdir(exist_ok=True)
 

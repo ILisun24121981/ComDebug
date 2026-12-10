@@ -4,7 +4,7 @@ from PyQt6.QtWidgets import (
     QInputDialog, QTableWidget, QTableWidgetItem, QPushButton, QHeaderView, QMessageBox
 )
 from PyQt6.QtCore import Qt
-from app.models.CmdViewManager import CmdViewManager
+from app.models.managers.CmdViewManager import CmdViewManager
 from app.views.ManageItemsDialog import ManageItemsDialog
 
 

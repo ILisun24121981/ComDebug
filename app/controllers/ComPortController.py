@@ -1,4 +1,4 @@
-from app.models.ConfigManager import ConfigManager
+from app.models.managers.ConfigManager import ConfigManager
 from app.models.ComPortModel import ComPortModel
 from app.views.ComPortView import ComPortView
 

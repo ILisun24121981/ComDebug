@@ -4,7 +4,7 @@ from PyQt6.QtWidgets import QDialog
 from app.views.HexPayloadDialog import HexPayloadDialog
 from app.views.ManageItemsDialog import ManageItemsDialog
 from app.controllers.ManageCmdPatternsController import ManageCmdPatternsController
-from app.models.CmdPatternsManager import CmdPatternsManager
+from app.models.managers.CmdPatternsManager import CmdPatternsManager
 
 
 class SendCmdController(QObject):

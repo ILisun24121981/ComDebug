@@ -1,8 +1,8 @@
 # === ФАЙЛ: app/controllers/SetCmdDataViewController.py (ЧАСТЬ 1 ИЗ 3) ===
-from PyQt6.QtCore import QObject, Qt
+from PyQt6.QtCore import QObject
 from PyQt6.QtWidgets import QDialog, QMessageBox
 from app.views.CmdDataSettingView import CmdDataSettingView
-from app.models.CmdViewManager import CmdViewManager
+from app.models.managers.CmdViewManager import CmdViewManager
 from app.views.ManageItemsDialog import ManageItemsDialog
 from app.controllers.ManageAutoPollingPatternsController import ManageAutoPollingPatternsController
 

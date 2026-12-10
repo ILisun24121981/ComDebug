@@ -12,9 +12,7 @@ class LogManager:
         if getattr(sys, 'frozen', False):
             base_dir = pathlib.Path(sys.executable).resolve().parent
         else:
-            base_dir = pathlib.Path(".").resolve()
-
-        # Автоматически резервируем директорию для логов строго рядом с приложением
+            base_dir = pathlib.Path(__file__).resolve().parents[3]
         self.logs_dir = base_dir / "Logs"
         self.logs_dir.mkdir(exist_ok=True)
 

@@ -15,7 +15,7 @@ class ConfigManager:
         if getattr(sys, 'frozen', False):
             self.project_root: pathlib.Path = pathlib.Path(sys.executable).resolve().parent
         else:
-            self.project_root: pathlib.Path = pathlib.Path(os.getcwd()).resolve()
+            self.project_root: pathlib.Path = pathlib.Path(__file__).resolve().parents[3]
 
         config_dir = self.project_root / "Config"
         config_dir.mkdir(exist_ok=True)

@@ -1,7 +1,6 @@
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QTextEdit, QPushButton, QFrame, QFileDialog, QMessageBox
 from PyQt6.QtGui import QFont, QTextCursor
-from PyQt6.QtCore import Qt
-from app.models.LogManager import LogManager
+from app.models.managers.LogManager import LogManager
 
 
 class PortLoggerView(QWidget):

@@ -1,7 +1,7 @@
 # === ФАЙЛ: app/controllers/AutoPollingController.py ===
-from PyQt6.QtCore import QObject, QTimer, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from app.views.AutoPollingSettingView import AutoPollingSettingView
-from app.models.AutoPollingPatternsManager import AutoPollingPatternsManager
+from app.models.managers.AutoPollingPatternsManager import AutoPollingPatternsManager
 
 
 class AutoPollingController(QObject):

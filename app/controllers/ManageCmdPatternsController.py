@@ -1,7 +1,7 @@
 # === ФАЙЛ: app/controllers/ManageCmdPatternsController.py (ЦЕЛИКОМ) ===
 from PyQt6.QtWidgets import QMessageBox
 from app.views.ManageItemsDialog import ManageItemsDialog
-from app.models.CmdPatternsManager import CmdPatternsManager
+from app.models.managers.CmdPatternsManager import CmdPatternsManager
 
 
 class ManageCmdPatternsController:

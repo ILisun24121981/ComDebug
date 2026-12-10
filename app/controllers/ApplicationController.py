@@ -2,8 +2,8 @@
 import struct
 from typing import Optional
 from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, QTimer, Qt
-from app.models.ConfigManager import ConfigManager
-from app.models.CmdPatternsManager import CmdPatternsManager
+from app.models.managers.ConfigManager import ConfigManager
+from app.models.managers.CmdPatternsManager import CmdPatternsManager
 from app.models.protocols.IdsProtocol import IdsProtocol
 from app.models.protocols.GelsProtocol import GelsProtocol
 from app.models.protocols.ApsProtocol import ApsProtocol

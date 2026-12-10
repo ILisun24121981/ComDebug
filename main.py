@@ -6,7 +6,7 @@ import traceback
 import faulthandler
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication
-from app.models.ConfigManager import ConfigManager
+from app.models.managers.ConfigManager import ConfigManager
 from app.views.MainWindow import MainWindow
 from app.controllers.ApplicationController import ApplicationController
 

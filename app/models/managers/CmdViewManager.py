@@ -18,7 +18,7 @@ class CmdViewManager:
         if getattr(sys, 'frozen', False):
             base_dir = pathlib.Path(sys.executable).resolve().parent
         else:
-            base_dir = pathlib.Path(".").resolve()
+            base_dir = pathlib.Path(__file__).resolve().parents[3]
 
         self.mappings_dir = base_dir / "ViewMappings"
         self.mappings_dir.mkdir(exist_ok=True)

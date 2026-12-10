@@ -1,6 +1,6 @@
 from PyQt6.QtWidgets import QDialog, QMessageBox
 from app.views.SaveCmdPatternView import SaveCmdPatternView
-from app.models.CmdPatternsManager import CmdPatternsManager
+from app.models.managers.CmdPatternsManager import CmdPatternsManager
 
 
 class SaveCmdPatternController:
