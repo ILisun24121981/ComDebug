@@ -1050,8 +1050,8 @@ class StructuresDisplayView(QDialog):
             while grid.count():
                 item = grid.takeAt(0)
                 widget = item.widget()
-                if widget:
-                    widget.setParent(None)
+                if widget is not None:
+                    widget.hide()
                     widget.deleteLater()
 
     def _estimate_max_text_for_row(self, r_info: dict, fmt_type: str) -> str:
@@ -1214,6 +1214,8 @@ class StructuresDisplayView(QDialog):
             sync_history: bool = False,
             palette: dict = None
     ) -> tuple[dict[str, list[QLineEdit]], list[QLabel], dict[str, ParamDescriptionLabel]]:
+        fixed_widget = ui_refs["fixed_widget"]
+        hist_widget = ui_refs["hist_widget"]
         fixed_grid = ui_refs["fixed_grid"]
         hist_grid = ui_refs["hist_grid"]
         inputs_map = {}
@@ -1222,26 +1224,23 @@ class StructuresDisplayView(QDialog):
         depth = max(1, int(history_depth))
 
         if not rows_meta:
-            empty_lbl = QLabel("Ожидание данных...")
+            empty_lbl = QLabel("Ожидание данных...", parent=fixed_widget)
             empty_lbl.setStyleSheet("color: #777777; font-style: italic; font-weight: normal;")
             fixed_grid.addWidget(empty_lbl, 0, 0)
-            empty_lbl.show()
             return inputs_map, label_widgets, row_labels_map
 
         row_offset = 0
         if depth > 1:
-            hdr_param = QLabel("Параметр")
+            hdr_param = QLabel("Параметр", parent=fixed_widget)
             hdr_param.setFixedHeight(16)
             hdr_param.setStyleSheet("color: #666666; font-size: 10px; font-weight: bold;")
             fixed_grid.addWidget(hdr_param, 0, 0)
-            hdr_param.show()
 
-            hdr_curr = QLabel("Тек.")
+            hdr_curr = QLabel("Тек.", parent=fixed_widget)
             hdr_curr.setFixedHeight(16)
             hdr_curr.setAlignment(Qt.AlignmentFlag.AlignCenter)
             hdr_curr.setStyleSheet("color: #1D6477; font-size: 10px; font-weight: bold;")
             fixed_grid.addWidget(hdr_curr, 0, 1)
-            hdr_curr.show()
 
             for col_idx in range(1, depth):
                 if sync_history:
@@ -1249,12 +1248,11 @@ class StructuresDisplayView(QDialog):
                 else:
                     col_title = f"-{col_idx}"
 
-                hdr_col = QLabel(col_title)
+                hdr_col = QLabel(col_title, parent=hist_widget)
                 hdr_col.setFixedHeight(16)
                 hdr_col.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 hdr_col.setStyleSheet("color: #777777; font-size: 10px; font-weight: normal;")
                 hist_grid.addWidget(hdr_col, 0, col_idx - 1)
-                hdr_col.show()
             row_offset = 1
 
         for idx, r_info in enumerate(rows_meta):
@@ -1264,20 +1262,20 @@ class StructuresDisplayView(QDialog):
             description = r_info.get("description", "")
             is_bit = r_info.get("is_bit", False)
 
-            lbl_name = ParamDescriptionLabel(display_label, description, is_bit=is_bit)
+            lbl_name = ParamDescriptionLabel(display_label, description, is_bit=is_bit, parent=fixed_widget)
             lbl_name.setFixedHeight(18)
             lbl_name.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             eff_color = self._resolve_effective_row_color(r_info, r_info.get("value"), palette)
             lbl_name.apply_background_color(eff_color)
 
             fixed_grid.addWidget(lbl_name, grid_row, 0)
-            lbl_name.show()
             label_widgets.append(lbl_name)
             row_labels_map[row_key] = lbl_name
 
             row_edits = []
             for col_idx in range(depth):
-                val_input = QLineEdit("—")
+                cell_parent = fixed_widget if col_idx == 0 else hist_widget
+                val_input = QLineEdit("—", parent=cell_parent)
                 val_input.setReadOnly(True)
                 val_input.setFixedHeight(18)
                 if col_idx == 0:
@@ -1292,14 +1290,12 @@ class StructuresDisplayView(QDialog):
                         "color: #555555; font-family: monospace; font-size: 11px; padding-left: 2px;"
                     )
                     hist_grid.addWidget(val_input, grid_row, col_idx - 1)
-                val_input.show()
                 row_edits.append(val_input)
 
             inputs_map[row_key] = row_edits
 
-        ui_refs["fixed_widget"].show()
-        ui_refs["hist_widget"].show()
         return inputs_map, label_widgets, row_labels_map
+
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9 ИЗ 17) ===
     def _build_all_views(self, active_mappings: dict, view_definitions: dict):
         used_view_names = set(active_mappings.values())
