@@ -1227,6 +1227,7 @@ class StructuresDisplayView(QDialog):
             empty_lbl = QLabel("Ожидание данных...", parent=fixed_widget)
             empty_lbl.setStyleSheet("color: #777777; font-style: italic; font-weight: normal;")
             fixed_grid.addWidget(empty_lbl, 0, 0)
+            empty_lbl.show()
             return inputs_map, label_widgets, row_labels_map
 
         row_offset = 0
@@ -1235,12 +1236,14 @@ class StructuresDisplayView(QDialog):
             hdr_param.setFixedHeight(16)
             hdr_param.setStyleSheet("color: #666666; font-size: 10px; font-weight: bold;")
             fixed_grid.addWidget(hdr_param, 0, 0)
+            hdr_param.show()
 
             hdr_curr = QLabel("Тек.", parent=fixed_widget)
             hdr_curr.setFixedHeight(16)
             hdr_curr.setAlignment(Qt.AlignmentFlag.AlignCenter)
             hdr_curr.setStyleSheet("color: #1D6477; font-size: 10px; font-weight: bold;")
             fixed_grid.addWidget(hdr_curr, 0, 1)
+            hdr_curr.show()
 
             for col_idx in range(1, depth):
                 if sync_history:
@@ -1253,6 +1256,7 @@ class StructuresDisplayView(QDialog):
                 hdr_col.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 hdr_col.setStyleSheet("color: #777777; font-size: 10px; font-weight: normal;")
                 hist_grid.addWidget(hdr_col, 0, col_idx - 1)
+                hdr_col.show()
             row_offset = 1
 
         for idx, r_info in enumerate(rows_meta):
@@ -1269,6 +1273,7 @@ class StructuresDisplayView(QDialog):
             lbl_name.apply_background_color(eff_color)
 
             fixed_grid.addWidget(lbl_name, grid_row, 0)
+            lbl_name.show()
             label_widgets.append(lbl_name)
             row_labels_map[row_key] = lbl_name
 
@@ -1290,6 +1295,7 @@ class StructuresDisplayView(QDialog):
                         "color: #555555; font-family: monospace; font-size: 11px; padding-left: 2px;"
                     )
                     hist_grid.addWidget(val_input, grid_row, col_idx - 1)
+                val_input.show()
                 row_edits.append(val_input)
 
             inputs_map[row_key] = row_edits
