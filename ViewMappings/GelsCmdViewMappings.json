@@ -1,5 +1,5 @@
 {
-  "__last_selected__": "FSK_RX_debug",
+  "__last_selected__": "Shock_Debug",
   "FSK_RX_and_Telesystem_debug": {
     "mappings": {
       "Get_status_V2": "Status_V2",
@@ -15,6 +15,11 @@
   "FSK_TX_debug": {
     "mappings": {
       "TX_debug": "FSK_TX_debug"
+    }
+  },
+  "Shock_Debug": {
+    "mappings": {
+      "Shock_Debug": "Shock_Debug"
     }
   }
 }

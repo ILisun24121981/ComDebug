@@ -178,11 +178,12 @@ class BinaryStructureParser:
         all_items_report: dict,
         bitfields_by_parent: dict
     ) -> tuple[bool, int, list[dict]]:
-        """Распаковывает последовательность Си-полей начиная с offset."""
+        """Распаковывает последовательность Си-полей (включая массивы type[N] и count) начиная с offset."""
         if not fields_list:
             return True, offset, []
 
         bitfield_pattern = re.compile(r"^([^:]+):(\d+)$")
+        array_pattern = re.compile(r"^([^\[\]]+)\[(\d+)\]$")
         format_parts = [byte_order_marker]
         queue = []
 
@@ -190,58 +191,77 @@ class BinaryStructureParser:
         current_bit_accumulated = 0
 
         for field in fields_list:
-            f_type = str(field.get("type", "uint32_t")).strip()
+            raw_type = str(field.get("type", "uint32_t")).strip()
             f_name = field.get("name", "Unknown")
             f_id = field.get("id")
             f_desc = str(field.get("description", "")).strip()
             f_color = str(field.get("color", "")).strip()
             values_map, values_colors = self.normalize_values_and_colors(field.get("values", {}))
             sub_bitfields = field.get("bitfields", [])
+
+            arr_match = array_pattern.match(raw_type)
+            if arr_match:
+                f_type = arr_match.group(1).strip()
+                arr_count = max(1, int(arr_match.group(2)))
+                is_array = True
+            elif "count" in field and int(field["count"]) > 1:
+                f_type = raw_type
+                arr_count = int(field["count"])
+                is_array = True
+            else:
+                f_type = raw_type
+                arr_count = 1
+                is_array = False
+
             bit_match = bitfield_pattern.match(f_type)
 
-            if bit_match:
-                base_c_type = bit_match.group(1).strip()
-                bit_width = int(bit_match.group(2))
-                sample_fmt = self.c_type_mapping.get(base_c_type, "B")
-                container_bytes = struct.calcsize(sample_fmt)
+            for elem_idx in range(arr_count):
+                elem_name = f"{f_name}[{elem_idx}]" if is_array else f_name
+                elem_id = f"{f_id}[{elem_idx}]" if (f_id and is_array) else f_id
 
-                if current_bit_container_size == 0 or current_bit_accumulated + bit_width > (container_bytes * 8):
-                    format_parts.append(sample_fmt)
-                    current_bit_container_size = container_bytes
-                    current_bit_accumulated = 0
+                if bit_match:
+                    base_c_type = bit_match.group(1).strip()
+                    bit_width = int(bit_match.group(2))
+                    sample_fmt = self.c_type_mapping.get(base_c_type, "B")
+                    container_bytes = struct.calcsize(sample_fmt)
 
-                queue.append({
-                    "id": f_id,
-                    "name": f_name,
-                    "type": f_type,
-                    "description": f_desc,
-                    "color": f_color,
-                    "values_map": values_map,
-                    "values_colors": values_colors,
-                    "bitfields": [],
-                    "fmt_idx": len(format_parts) - 2,
-                    "bit_offset": current_bit_accumulated,
-                    "bit_mask": (1 << bit_width) - 1,
-                    "is_bit": True
-                })
-                current_bit_accumulated += bit_width
-            else:
-                current_bit_container_size = 0
-                fmt_char = self.c_type_mapping.get(f_type, "I")
-                format_parts.append(fmt_char)
+                    if current_bit_container_size == 0 or current_bit_accumulated + bit_width > (container_bytes * 8):
+                        format_parts.append(sample_fmt)
+                        current_bit_container_size = container_bytes
+                        current_bit_accumulated = 0
 
-                queue.append({
-                    "id": f_id,
-                    "name": f_name,
-                    "type": f_type,
-                    "description": f_desc,
-                    "color": f_color,
-                    "values_map": values_map,
-                    "values_colors": values_colors,
-                    "bitfields": sub_bitfields if isinstance(sub_bitfields, list) else [],
-                    "fmt_idx": len(format_parts) - 2,
-                    "is_bit": False
-                })
+                    queue.append({
+                        "id": elem_id,
+                        "name": elem_name,
+                        "type": f_type,
+                        "description": f_desc,
+                        "color": f_color,
+                        "values_map": values_map,
+                        "values_colors": values_colors,
+                        "bitfields": [],
+                        "fmt_idx": len(format_parts) - 2,
+                        "bit_offset": current_bit_accumulated,
+                        "bit_mask": (1 << bit_width) - 1,
+                        "is_bit": True
+                    })
+                    current_bit_accumulated += bit_width
+                else:
+                    current_bit_container_size = 0
+                    fmt_char = self.c_type_mapping.get(f_type, "I")
+                    format_parts.append(fmt_char)
+
+                    queue.append({
+                        "id": elem_id,
+                        "name": elem_name,
+                        "type": f_type,
+                        "description": f_desc,
+                        "color": f_color,
+                        "values_map": values_map,
+                        "values_colors": values_colors,
+                        "bitfields": copy.deepcopy(sub_bitfields) if isinstance(sub_bitfields, list) else [],
+                        "fmt_idx": len(format_parts) - 2,
+                        "is_bit": False
+                    })
 
         fmt_string = "".join(format_parts)
         try:
@@ -295,6 +315,7 @@ class BinaryStructureParser:
         except Exception as e:
             print(f"[BinaryStructureParser] Исключение распаковки: {e}")
             return False, offset, []
+
 # === ФАЙЛ: app/models/BinaryStructureParser.py (ЧАСТЬ 3 ИЗ 3 — КОНЕЦ ФАЙЛА) ===
     @classmethod
     def _collect_colors_palette(cls, struct_name: str, all_structures: dict, visited: set = None) -> dict[str, str]:

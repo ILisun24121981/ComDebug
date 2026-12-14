@@ -1466,6 +1466,7 @@ class StructuresDisplayView(QDialog):
             else:
                 v_map[int_k] = str(entry)
         return v_map, c_map
+
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 11 ИЗ 17) ===
     def _collect_schema_for_structure(
         self,
@@ -1510,22 +1511,42 @@ class StructuresDisplayView(QDialog):
 
         def _extract_fields_list(f_list: list) -> list[dict]:
             extracted = []
+            arr_re = re.compile(r"^([^\[\]]+)\[(\d+)\]$")
             for f in f_list:
                 if not isinstance(f, dict) or "name" not in f:
                     continue
-                f_name = str(f["name"]).strip()
-                f_type = str(f.get("type", "uint32_t")).strip()
+                base_name = str(f["name"]).strip()
+                raw_type = str(f.get("type", "uint32_t")).strip()
+                arr_match = arr_re.match(raw_type)
+                if arr_match:
+                    f_type = arr_match.group(1).strip()
+                    arr_count = max(1, int(arr_match.group(2)))
+                    is_arr = True
+                elif "count" in f and int(f["count"]) > 1:
+                    f_type = raw_type
+                    arr_count = int(f["count"])
+                    is_arr = True
+                else:
+                    f_type = raw_type
+                    arr_count = 1
+                    is_arr = False
+
                 v_map, c_map = self._parse_values_and_colors(f.get("values", {}))
-                extracted.append({
-                    "name": f_name,
-                    "type": f_type,
-                    "values_map": v_map,
-                    "values_colors": c_map,
-                    "color": str(f.get("color", "")).strip(),
-                    "description": str(f.get("description", "")).strip()
-                })
-                if "bitfields" in f and isinstance(f["bitfields"], list):
-                    _extract_bitfields(f_name, f["bitfields"])
+                f_color = str(f.get("color", "")).strip()
+                f_desc = str(f.get("description", "")).strip()
+
+                for elem_idx in range(arr_count):
+                    elem_name = f"{base_name}[{elem_idx}]" if is_arr else base_name
+                    extracted.append({
+                        "name": elem_name,
+                        "type": f_type,
+                        "values_map": v_map,
+                        "values_colors": c_map,
+                        "color": f_color,
+                        "description": f_desc
+                    })
+                    if "bitfields" in f and isinstance(f["bitfields"], list):
+                        _extract_bitfields(elem_name, f["bitfields"])
             return extracted
 
         if isinstance(meta.get("fields"), list):
@@ -1601,6 +1622,7 @@ class StructuresDisplayView(QDialog):
 
         visited.discard(struct_name)
         return all_fields, bf_by_parent, fields_by_block, palette
+
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 12 ИЗ 17) ===
     @staticmethod
     def _apply_view_item_override(base_meta: dict, override_meta: dict) -> dict:
@@ -1627,6 +1649,16 @@ class StructuresDisplayView(QDialog):
             merged["values_colors"] = merged_colors
 
         return merged
+
+    @staticmethod
+    def _is_name_excluded(field_name: str, exclude_set: set) -> bool:
+        """Проверяет, исключено ли поле напрямую или по базовому имени массива (без индекса [i])."""
+        if not exclude_set:
+            return False
+        if field_name in exclude_set:
+            return True
+        base_name = field_name.split("[", 1)[0]
+        return base_name in exclude_set
 
     def _build_initial_card_rows(self, card_meta: dict, target_struct_name: str = "") -> list[dict]:
         all_data = bool(card_meta.get("all_data", False))
@@ -1668,7 +1700,7 @@ class StructuresDisplayView(QDialog):
                 overrides_map = item.get("overrides", {}) if isinstance(item.get("overrides"), dict) else {}
                 for bf_raw in bf_by_parent.get(parent_name, []):
                     bf_name = bf_raw["name"]
-                    if bf_name in exclude_set:
+                    if self._is_name_excluded(bf_name, exclude_set):
                         continue
                     bf_info = self._apply_view_item_override(bf_raw, overrides_map.get(bf_name, {}))
                     rk = f"bf_{idx}_{parent_name}_{bf_name}"
@@ -1693,7 +1725,7 @@ class StructuresDisplayView(QDialog):
                 overrides_map = item.get("overrides", {}) if isinstance(item.get("overrides"), dict) else {}
                 for f_raw in fields_by_block.get(block_id, []):
                     f_name = f_raw["name"]
-                    if f_name in exclude_set:
+                    if self._is_name_excluded(f_name, exclude_set):
                         continue
                     f_info = self._apply_view_item_override(f_raw, overrides_map.get(f_name, {}))
                     rk = f"blk_{idx}_{block_id}_{f_name}"
@@ -1713,6 +1745,7 @@ class StructuresDisplayView(QDialog):
                         })
 
         return rows
+
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 13 ИЗ 17) ===
     @staticmethod
     def _resolve_card_rows_from_data(card_meta: dict, unpacked_data: dict) -> list[dict]:
@@ -1750,7 +1783,7 @@ class StructuresDisplayView(QDialog):
                 if parent_name in bitfields_dict:
                     for bf_raw in bitfields_dict[parent_name]:
                         bf_name = bf_raw["name"]
-                        if bf_name in exclude_set:
+                        if StructuresDisplayView._is_name_excluded(bf_name, exclude_set):
                             continue
                         bf_info = StructuresDisplayView._apply_view_item_override(
                             bf_raw, overrides_map.get(bf_name, {})
@@ -1775,7 +1808,7 @@ class StructuresDisplayView(QDialog):
                 if block_id in blocks_dict:
                     for f_raw in blocks_dict[block_id].get("fields", []):
                         f_name = f_raw["name"]
-                        if f_name in exclude_set:
+                        if StructuresDisplayView._is_name_excluded(f_name, exclude_set):
                             continue
                         f_info = StructuresDisplayView._apply_view_item_override(
                             f_raw, overrides_map.get(f_name, {})
@@ -1794,6 +1827,7 @@ class StructuresDisplayView(QDialog):
                         })
 
         return rows
+
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 14 ИЗ 17) ===
     def _adjust_window_size(self):
         visible_widths = []

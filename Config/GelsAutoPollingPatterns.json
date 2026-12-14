@@ -1,5 +1,5 @@
 {
-  "DefaultPattern": "FSK_RX_debug",
+  "DefaultPattern": "Shock_Debug",
   "FSK_RX_and_Telesystem_debug": {
     "mode": "custom",
     "global_interval_ms": 2000,
@@ -32,6 +32,16 @@
     "chain_delay_ms": 5000,
     "patterns": {
       "TX_debug": {
+        "interval_ms": 1000
+      }
+    }
+  },
+  "Shock_Debug": {
+    "mode": "custom",
+    "global_interval_ms": 2000,
+    "chain_delay_ms": 5000,
+    "patterns": {
+      "Shock_Debug": {
         "interval_ms": 1000
       }
     }
