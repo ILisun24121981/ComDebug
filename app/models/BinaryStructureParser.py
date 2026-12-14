@@ -334,7 +334,7 @@ class BinaryStructureParser:
                 if not isinstance(blk, dict):
                     continue
                 b_type = str(blk.get("block_type", "")).lower().strip()
-                if b_type == "fields" and "ref_struct" in blk:
+                if b_type in ("fields", "repeat_until_end", "repeat") and "ref_struct" in blk:
                     palette.update(cls._collect_colors_palette(blk["ref_struct"], all_structures, visited.copy()))
                 elif b_type == "switch" and isinstance(blk.get("Variants"), dict):
                     for var_def in blk["Variants"].values():
@@ -356,7 +356,7 @@ class BinaryStructureParser:
     ) -> dict | None:
         """
         Распаковывает структуру по имени из all_structures.
-        Возвращает унифицированный словарь значений, цветов и описаний.
+        Поддерживает блоки fields, discriminator, switch и repeat_until_end.
         """
         if struct_name not in all_structures:
             return None
@@ -367,6 +367,7 @@ class BinaryStructureParser:
         all_items = {}
         bitfields_by_parent = {}
         blocks_report = {}
+        repeat_blocks_report = {}
 
         if struct_meta.get("type", "static") != "dynamic":
             fields_list = struct_meta.get("fields", [])
@@ -386,7 +387,8 @@ class BinaryStructureParser:
                 "colors": palette,
                 "items": all_items,
                 "bitfields": bitfields_by_parent,
-                "blocks": blocks_report
+                "blocks": blocks_report,
+                "repeat_blocks": repeat_blocks_report
             }
 
         blocks = struct_meta.get("blocks", [])
@@ -408,6 +410,34 @@ class BinaryStructureParser:
                 blocks_report[b_id] = {
                     "label": block.get("label", b_id),
                     "fields": extracted
+                }
+
+            elif b_type in ("repeat_until_end", "repeat"):
+                fields_list = self.resolve_fields_source(block, all_structures)
+                records = []
+                if fields_list:
+                    while cursor < len(payload_bytes):
+                        local_disc = dict(discriminators_values)
+                        local_items = {}
+                        local_bf = {}
+                        ok, new_cursor, extracted = self._unpack_fields_sequence(
+                            fields_list, payload_bytes, cursor, byte_order_marker,
+                            local_disc, local_items, local_bf
+                        )
+                        if not ok or new_cursor <= cursor:
+                            break
+                        cursor = new_cursor
+                        records.append({
+                            "fields": extracted,
+                            "bitfields": local_bf
+                        })
+
+                trailing_bytes = max(0, len(payload_bytes) - cursor)
+                cursor = len(payload_bytes)
+                repeat_blocks_report[b_id] = {
+                    "label": block.get("label", b_id),
+                    "records": records,
+                    "trailing_bytes": trailing_bytes
                 }
 
             elif b_type == "discriminator":
@@ -498,6 +528,7 @@ class BinaryStructureParser:
             "colors": palette,
             "items": all_items,
             "bitfields": bitfields_by_parent,
-            "blocks": blocks_report
+            "blocks": blocks_report,
+            "repeat_blocks": repeat_blocks_report
         }
 

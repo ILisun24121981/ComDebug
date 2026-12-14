@@ -3,7 +3,7 @@ import datetime
 import re
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QMenu, QWidgetAction, QCheckBox,
-    QLabel, QLineEdit, QScrollArea, QWidget, QFrame, QPushButton, QRadioButton,
+    QLabel, QLineEdit, QPlainTextEdit, QScrollArea, QWidget, QFrame, QPushButton, QRadioButton,
     QButtonGroup, QSizePolicy, QMessageBox
 )
 from PyQt6.QtGui import QFont, QFontMetrics, QPainter, QCursor, QColor
@@ -77,6 +77,7 @@ class CardResizeGrip(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             self._dragging = False
         super().mouseReleaseEvent(event)
+
 # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 17) ===
 class DescriptionTooltipPopup(QFrame):
     """Всплывающая подсказка с тонкой равномерной рамкой 1px по всему периметру."""
@@ -807,6 +808,15 @@ class StructuresDisplayView(QDialog):
 
         body_hbox.addWidget(hist_scroll, 1, Qt.AlignmentFlag.AlignTop)
         frame_layout.addWidget(body_row)
+
+        repeat_container = QWidget()
+        repeat_container.setStyleSheet("border: none; background: transparent;")
+        repeat_vbox = QVBoxLayout(repeat_container)
+        repeat_vbox.setContentsMargins(0, 4, 0, 0)
+        repeat_vbox.setSpacing(6)
+        repeat_container.setVisible(False)
+        frame_layout.addWidget(repeat_container)
+
         frame_layout.addStretch()
 
         outer_layout.addWidget(content_container, stretch=1)
@@ -848,7 +858,9 @@ class StructuresDisplayView(QDialog):
             "fixed_grid": fixed_grid,
             "hist_grid": hist_grid,
             "hist_scroll": hist_scroll,
-            "hist_widget": hist_widget
+            "hist_widget": hist_widget,
+            "repeat_container": repeat_container,
+            "repeat_vbox": repeat_vbox
         }
         btn_collapse.clicked.connect(on_collapse_toggled)
         btn_expand.clicked.connect(on_collapse_toggled)
@@ -864,6 +876,7 @@ class StructuresDisplayView(QDialog):
             or card_meta.get("all_data", False)
             or card_meta.get("keep_rows", False)
         )
+
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 17) ===
     def _open_card_settings_menu(self, view_name: str, card_idx: int, anchor_btn: QPushButton):
         cards_list = self.cards_registry.get(view_name, [])
@@ -1099,6 +1112,8 @@ class StructuresDisplayView(QDialog):
         lbl_widgets = card_ui.get("label_widgets", [])
         inputs_map = card_ui.get("inputs", {})
         last_rows = card_ui.get("last_rows", [])
+        repeat_widgets = card_ui.get("repeat_widgets", [])
+        has_repeat = len(repeat_widgets) > 0
 
         lbl_metrics = QFontMetrics(QFont("Segoe UI", 9, QFont.Weight.Bold))
         val_metrics = QFontMetrics(QFont("monospace", 9))
@@ -1142,10 +1157,11 @@ class StructuresDisplayView(QDialog):
 
         if hist_cols == 0 or not last_rows:
             ui["hist_scroll"].setVisible(False)
-            curr_col_w = max(max_val_w, new_card_w - max_lbl_w - self.GRID_SPACING - self.CARD_MARGINS_WIDTH)
-            for edits_list in inputs_map.values():
-                if edits_list:
-                    edits_list[0].setFixedWidth(curr_col_w)
+            if last_rows:
+                curr_col_w = max(max_val_w, new_card_w - max_lbl_w - self.GRID_SPACING - self.CARD_MARGINS_WIDTH)
+                for edits_list in inputs_map.values():
+                    if edits_list:
+                        edits_list[0].setFixedWidth(curr_col_w)
         else:
             avail_vals_w = max(0, new_card_w - max_lbl_w - self.GRID_SPACING - self.CARD_MARGINS_WIDTH)
             all_vals_auto_w = depth * max_val_w + (depth - 1) * self.GRID_SPACING
@@ -1170,12 +1186,21 @@ class StructuresDisplayView(QDialog):
             ui["hist_scroll"].setFixedHeight(exact_h + (11 if need_scrollbar else 0))
             ui["hist_scroll"].setVisible(True)
 
+        if has_repeat:
+            inner_w = max(160, new_card_w - self.CARD_MARGINS_WIDTH + 6)
+            for rw in repeat_widgets:
+                rw["text_edit"].setFixedWidth(inner_w)
+            ui["repeat_container"].setVisible(True)
+        else:
+            ui["repeat_container"].setVisible(False)
+
         if frame.minimumWidth() != new_card_w or frame.maximumWidth() != new_card_w:
             frame.setMinimumWidth(new_card_w)
             frame.setMaximumWidth(new_card_w)
             frame.updateGeometry()
             return True
         return False
+
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 17) ===
     @staticmethod
     def _resolve_color_alias(raw_color: str, palette: dict = None) -> str:
@@ -1304,6 +1329,61 @@ class StructuresDisplayView(QDialog):
         return inputs_map, label_widgets, row_labels_map
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9 ИЗ 17) ===
+    def _build_repeat_widgets(self, ui_refs: dict, card_meta: dict) -> list[dict]:
+        """Создаёт многострочные текстовые поля с ограничением по высоте max_lines для repeat_block."""
+        repeat_vbox = ui_refs["repeat_vbox"]
+        repeat_widgets = []
+        mono_font = QFont("Courier New", 9)
+        line_h = QFontMetrics(mono_font).lineSpacing()
+
+        for item in card_meta.get("items", []):
+            if not isinstance(item, dict) or "repeat_block" not in item:
+                continue
+            block_id = str(item["repeat_block"]).strip()
+            if not block_id:
+                continue
+
+            lbl_text = str(item.get("label") or "").strip()
+            max_lines = max(1, int(item.get("max_lines", 6)))
+            exclude_set = set(item.get("exclude", []))
+
+            if lbl_text:
+                lbl = QLabel(lbl_text)
+                lbl.setStyleSheet("color: #1D6477; font-size: 11px; font-weight: bold;")
+                repeat_vbox.addWidget(lbl)
+
+            te = QPlainTextEdit()
+            te.setReadOnly(True)
+            te.setFont(mono_font)
+            te.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+            te.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            te.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            te.setPlaceholderText("Ожидание данных...")
+            te.setStyleSheet("""
+                QPlainTextEdit {
+                    border: 1px solid #CCCCCC;
+                    border-radius: 2px;
+                    background-color: #FFFFFF;
+                    color: #1A1A1A;
+                    padding: 3px;
+                }
+            """)
+            max_h = max_lines * line_h + 12
+            te.setMinimumHeight(min(max_h, 2 * line_h + 12))
+            te.setMaximumHeight(max_h)
+            repeat_vbox.addWidget(te)
+
+            repeat_widgets.append({
+                "block_id": block_id,
+                "label": lbl_text,
+                "max_lines": max_lines,
+                "exclude_set": exclude_set,
+                "text_edit": te,
+                "last_frames": []
+            })
+
+        return repeat_widgets
+
     def _build_all_views(self, active_mappings: dict, view_definitions: dict):
         used_view_names = set(active_mappings.values())
         if not used_view_names:
@@ -1367,6 +1447,7 @@ class StructuresDisplayView(QDialog):
                 inputs_map, label_widgets, row_labels_map = self._populate_grid_rows(
                     ui_refs, initial_rows, hist_depth, is_sync_cfg, palette=combined_palette
                 )
+                repeat_widgets = self._build_repeat_widgets(ui_refs, card_meta)
 
                 is_initially_active = is_visible_cfg and (show_mode != "on_data")
 
@@ -1387,6 +1468,7 @@ class StructuresDisplayView(QDialog):
                     "inputs": inputs_map,
                     "label_widgets": label_widgets,
                     "row_labels_map": row_labels_map,
+                    "repeat_widgets": repeat_widgets,
                     "colors_palette": combined_palette,
                     "format": "dec",
                     "last_rows": initial_rows,
@@ -1400,6 +1482,7 @@ class StructuresDisplayView(QDialog):
                 self.horizontal_layout.addWidget(frame)
 
         self.topbar_layout.addStretch()
+
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 17) ===
     def _relayout_cards(self):
@@ -1505,9 +1588,9 @@ class StructuresDisplayView(QDialog):
                         "color": str(bf.get("color", "")).strip(),
                         "description": str(bf.get("description", "")).strip()
                     })
-            if res:
-                bf_by_parent.setdefault(parent_name, []).extend(res)
-            return res
+              if res:
+                  bf_by_parent.setdefault(parent_name, []).extend(res)
+              return res
 
         def _extract_fields_list(f_list: list) -> list[dict]:
             extracted = []
@@ -1586,7 +1669,7 @@ class StructuresDisplayView(QDialog):
                             "color": d_color,
                             "description": d_desc
                         })
-                elif b_type == "fields":
+                elif b_type in ("fields", "repeat_until_end", "repeat"):
                     if "ref_struct" in blk:
                         sub_f, sub_bf, sub_blk, sub_pal = self._collect_schema_for_structure(blk["ref_struct"], visited.copy())
                         blk_collected.extend(sub_f)
@@ -1622,6 +1705,7 @@ class StructuresDisplayView(QDialog):
 
         visited.discard(struct_name)
         return all_fields, bf_by_parent, fields_by_block, palette
+
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 12 ИЗ 17) ===
     @staticmethod
@@ -1828,6 +1912,24 @@ class StructuresDisplayView(QDialog):
 
         return rows
 
+    @staticmethod
+    def _resolve_card_repeat_entries(card_meta: dict, unpacked_data: dict) -> list[dict]:
+        """Извлекает данные всех repeat_block, привязанных к карточке."""
+        repeat_dict = unpacked_data.get("repeat_blocks", {})
+        result = []
+        for item in card_meta.get("items", []):
+            if not isinstance(item, dict) or "repeat_block" not in item:
+                continue
+            block_id = str(item["repeat_block"]).strip()
+            if block_id in repeat_dict:
+                blk_data = repeat_dict[block_id]
+                result.append({
+                    "block_id": block_id,
+                    "records": blk_data.get("records", []),
+                    "trailing_bytes": int(blk_data.get("trailing_bytes", 0))
+                })
+        return result
+
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 14 ИЗ 17) ===
     def _adjust_window_size(self):
         visible_widths = []
@@ -1923,6 +2025,10 @@ class StructuresDisplayView(QDialog):
         if self.history_model:
             self.history_model.clear_card(view_name, card_idx)
 
+        for rw in card_ui.get("repeat_widgets", []):
+            rw["last_frames"] = []
+            rw["text_edit"].clear()
+
         view_meta = self.view_definitions.get(view_name, {})
         target_struct_name = view_meta.get("target_structure") or view_name
         reset_rows = self._build_initial_card_rows(card_ui["meta"], target_struct_name)
@@ -1944,6 +2050,7 @@ class StructuresDisplayView(QDialog):
         card_ui["last_rows"] = reset_rows
 
         self._render_card_values(view_name, card_ui)
+
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 15 ИЗ 17) ===
     @staticmethod
     def _get_card_branch_key(card_meta: dict, rows: list[dict]) -> tuple:
@@ -1963,6 +2070,41 @@ class StructuresDisplayView(QDialog):
             matched = info.get("matched_label", "")
             suffix = f" ({matched})" if matched else ""
             entry["label_widget"].setText(f"{entry['title']}: {val_str}{suffix}")
+
+    def _format_repeat_history_text(self, frames: list[dict], fmt_type: str, exclude_set: set) -> str:
+        """Форматирует историю пакетов повторяющегося блока в многострочный текст."""
+        if not frames:
+            return ""
+        packet_blocks = []
+        for frame in frames:
+            lines = []
+            ts = frame.get("timestamp", "")
+            if ts:
+                lines.append(f"[{ts}]")
+            for rec in frame.get("records", []):
+                parts = []
+                for f_info in rec.get("fields", []):
+                    f_name = f_info.get("name", "")
+                    if self._is_name_excluded(f_name, exclude_set):
+                        continue
+                    val_str = self._format_value(
+                        f_info.get("value"),
+                        f_info.get("type", "uint32_t"),
+                        fmt_type,
+                        f_info.get("values_map", {})
+                    )
+                    parts.append(f"{f_name}: {val_str}")
+                if parts:
+                    lines.append(", ".join(parts))
+
+            trailing = int(frame.get("trailing_bytes", 0))
+            if trailing > 0:
+                lines.append(f"В пакете осталось {trailing} байт")
+
+            if lines:
+                packet_blocks.append("\n".join(lines))
+
+        return "\n────────────────────\n".join(packet_blocks)
 
     def _render_card_values(self, view_name: str, card_ui: dict) -> bool:
         fmt_type = card_ui.get("format", "dec")
@@ -2016,6 +2158,17 @@ class StructuresDisplayView(QDialog):
                 else:
                     edit_widget.setText("—")
 
+        for rw in card_ui.get("repeat_widgets", []):
+            b_id = rw["block_id"]
+            frames = (
+                self.history_model.get_repeat_history(view_name, card_idx, b_id, depth)
+                if self.history_model else rw.get("last_frames", [])
+            )
+            rw["last_frames"] = frames
+            txt = self._format_repeat_history_text(frames, fmt_type, rw["exclude_set"])
+            if rw["text_edit"].toPlainText() != txt:
+                rw["text_edit"].setPlainText(txt)
+
         return self._recalculate_card_widths(card_ui)
 
     @staticmethod
@@ -2033,6 +2186,7 @@ class StructuresDisplayView(QDialog):
         if "int64" in f_type_clean or "long long" in f_type_clean:
             return value if value < 9223372036854775808 else value - 18446744073709551616
         return value
+
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 16 ИЗ 17) ===
     @staticmethod
     def _format_value(value, f_type: str, fmt: str, values_map: dict = None) -> str:
@@ -2139,7 +2293,8 @@ class StructuresDisplayView(QDialog):
             card_idx = card_ui.get("card_idx", 0)
 
             new_rows = self._resolve_card_rows_from_data(card_meta, unpacked_data)
-            has_data = len(new_rows) > 0
+            repeat_entries = self._resolve_card_repeat_entries(card_meta, unpacked_data)
+            has_data = len(new_rows) > 0 or len(repeat_entries) > 0
 
             if show_mode == "on_data" and not is_persistent:
                 if card_ui.get("has_active_data") != has_data:
@@ -2151,46 +2306,67 @@ class StructuresDisplayView(QDialog):
             if not has_data:
                 continue
 
-            if is_accumulating:
-                merged_rows = list(card_ui["last_rows"])
-                existing_map = {r["row_key"]: r for r in merged_rows}
-                for r in new_rows:
-                    rk = r["row_key"]
-                    if rk in existing_map:
-                        existing_map[rk].update(r)
-                    else:
-                        merged_rows.append(r)
-                        existing_map[rk] = r
-                effective_rows = merged_rows
+            if new_rows:
+                if is_accumulating:
+                    merged_rows = list(card_ui["last_rows"])
+                    existing_map = {r["row_key"]: r for r in merged_rows}
+                    for r in new_rows:
+                        rk = r["row_key"]
+                        if rk in existing_map:
+                            existing_map[rk].update(r)
+                        else:
+                            merged_rows.append(r)
+                            existing_map[rk] = r
+                    effective_rows = merged_rows
 
-                if self.history_model:
-                    all_card_params = [r["param_name"] for r in effective_rows]
-                    present_values = {r["param_name"]: r["value"] for r in new_rows}
-                    self.history_model.record_persistent_step(view_name, card_idx, all_card_params, present_values)
+                    if self.history_model:
+                        all_card_params = [r["param_name"] for r in effective_rows]
+                        present_values = {r["param_name"]: r["value"] for r in new_rows}
+                        self.history_model.record_persistent_step(view_name, card_idx, all_card_params, present_values)
+                else:
+                    effective_rows = new_rows
+                    if self.history_model:
+                        branch_key = self._get_card_branch_key(card_meta, new_rows)
+                        values_by_param = {r["param_name"]: r["value"] for r in new_rows}
+                        self.history_model.record_dynamic_frame(view_name, card_idx, values_by_param, branch_key=branch_key)
+
+                old_keys = [r["row_key"] for r in card_ui["last_rows"]]
+                new_keys = [r["row_key"] for r in effective_rows]
+
+                if old_keys != new_keys:
+                    sync_enabled = bool(card_ui.get("sync_history", False))
+                    self._clear_card_grids(card_ui)
+                    inputs_map, label_widgets, row_labels_map = self._populate_grid_rows(
+                        card_ui["ui_refs"],
+                        effective_rows,
+                        depth,
+                        sync_enabled,
+                        palette=card_ui.get("colors_palette")
+                    )
+                    card_ui["inputs"] = inputs_map
+                    card_ui["label_widgets"] = label_widgets
+                    card_ui["row_labels_map"] = row_labels_map
+
+                card_ui["last_rows"] = effective_rows
             else:
-                effective_rows = new_rows
-                if self.history_model:
-                    branch_key = self._get_card_branch_key(card_meta, new_rows)
-                    values_by_param = {r["param_name"]: r["value"] for r in new_rows}
-                    self.history_model.record_dynamic_frame(view_name, card_idx, values_by_param, branch_key=branch_key)
+                effective_rows = card_ui["last_rows"]
 
-            old_keys = [r["row_key"] for r in card_ui["last_rows"]]
-            new_keys = [r["row_key"] for r in effective_rows]
+            if repeat_entries:
+                ts_str = datetime.datetime.now().strftime("%H:%M:%S.%f")[:-3]
+                for rep in repeat_entries:
+                    frame_entry = {
+                        "timestamp": ts_str,
+                        "records": rep["records"],
+                        "trailing_bytes": rep["trailing_bytes"]
+                    }
+                    if self.history_model:
+                        self.history_model.record_repeat_frame(view_name, card_idx, rep["block_id"], frame_entry)
+                    else:
+                        for rw in card_ui.get("repeat_widgets", []):
+                            if rw["block_id"] == rep["block_id"]:
+                                rw["last_frames"] = ([frame_entry] + rw.get("last_frames", []))[:depth]
 
-            if old_keys != new_keys:
-                sync_enabled = bool(card_ui.get("sync_history", False))
-                self._clear_card_grids(card_ui)
-                inputs_map, label_widgets, row_labels_map = self._populate_grid_rows(
-                    card_ui["ui_refs"],
-                    effective_rows,
-                    depth,
-                    sync_enabled,
-                    palette=card_ui.get("colors_palette")
-                )
-                card_ui["inputs"] = inputs_map
-                card_ui["label_widgets"] = label_widgets
-                card_ui["row_labels_map"] = row_labels_map
-
-            card_ui["last_rows"] = effective_rows
             self._render_card_values(view_name, card_ui)
-            self._record_card_telemetry_log_line(card_ui, effective_rows)
+            if effective_rows:
+                self._record_card_telemetry_log_line(card_ui, effective_rows)
+

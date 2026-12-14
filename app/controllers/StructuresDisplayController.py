@@ -99,6 +99,7 @@ class StructuresDisplayController(QObject):
 
     def _record_history_background(self, view_name: str, view_meta: dict, unpacked_data: dict):
         """Записывает историю всех карточек представления в фоне, пока окно монитора закрыто."""
+        import datetime
         from app.views.StructuresDisplayView import StructuresDisplayView
 
         for card_idx, card_meta in enumerate(view_meta.get("cards", [])):
@@ -106,15 +107,31 @@ class StructuresDisplayController(QObject):
                 continue
 
             new_rows = StructuresDisplayView._resolve_card_rows_from_data(card_meta, unpacked_data)
-            if not new_rows:
+            repeat_entries = StructuresDisplayView._resolve_card_repeat_entries(card_meta, unpacked_data)
+            if not new_rows and not repeat_entries:
                 continue
 
-            is_accumulating = StructuresDisplayView._is_sync_history_relevant(card_meta)
-            if is_accumulating:
-                all_params = [r["param_name"] for r in new_rows]
-                present_vals = {r["param_name"]: r["value"] for r in new_rows}
-                self.history_model.record_persistent_step(view_name, card_idx, all_params, present_vals)
-            else:
-                branch_key = StructuresDisplayView._get_card_branch_key(card_meta, new_rows)
-                vals_by_param = {r["param_name"]: r["value"] for r in new_rows}
-                self.history_model.record_dynamic_frame(view_name, card_idx, vals_by_param, branch_key=branch_key)
+            if new_rows:
+                is_accumulating = StructuresDisplayView._is_sync_history_relevant(card_meta)
+                if is_accumulating:
+                    all_params = [r["param_name"] for r in new_rows]
+                    present_vals = {r["param_name"]: r["value"] for r in new_rows}
+                    self.history_model.record_persistent_step(view_name, card_idx, all_params, present_vals)
+                else:
+                    branch_key = StructuresDisplayView._get_card_branch_key(card_meta, new_rows)
+                    vals_by_param = {r["param_name"]: r["value"] for r in new_rows}
+                    self.history_model.record_dynamic_frame(view_name, card_idx, vals_by_param, branch_key=branch_key)
+
+            if repeat_entries:
+                ts_str = datetime.datetime.now().strftime("%H:%M:%S.%f")[:-3]
+                for rep in repeat_entries:
+                    self.history_model.record_repeat_frame(
+                        view_name,
+                        card_idx,
+                        rep["block_id"],
+                        {
+                            "timestamp": ts_str,
+                            "records": rep["records"],
+                            "trailing_bytes": rep["trailing_bytes"]
+                        }
+                    )

@@ -5,14 +5,11 @@ from collections import deque
 class HistoryModel:
     """
     Модель хранения истории параметров телеметрии (MVC Model).
-    1. Для обычных карточек (без persistent / all_data / keep_rows):
-       хранит покадровую историю в рамках ветки блока (для switch-блоков ветки разделены,
-       для bitfields_of/field внутри одного пакета неактивные ветки дискриминатора получают None -> '—').
-    2. Для накопительных карточек (persistent=True / all_data=True / keep_rows=True):
-       хранит единый поток шагов карточки с None для непришедших параметров:
-       - sync_history=False: отбрасывает None, показывая последние реальные замеры каждого поля подряд.
-       - sync_history=True: в 'Тек.' ставит актуальное последнее значение параметра,
-         а в '-1', '-2'... выводит синхронную ленту пакетов с прочерками '—' (где '-1' — самый свежий пакет).
+    1. Обычные карточки: покадровая история в рамках ветки блока.
+    2. Накопительные карточки (persistent=True / all_data=True / keep_rows=True):
+       единый поток шагов карточки с None для непришедших параметров.
+    3. Повторяющиеся блоки (repeat_block): хранит историю пакетов с массивами структур
+       и числом необработанных байтов хвоста для отрисовки в текстовом логе.
     """
 
     def __init__(self, max_depth: int = 20):
@@ -21,6 +18,7 @@ class HistoryModel:
         self._persistent_buffers: dict[tuple[str, int], dict[str, deque]] = {}
         self._card_seq: dict[tuple[str, int, tuple], int] = {}
         self._card_frame_history: dict[tuple[str, int, tuple], dict[str, deque]] = {}
+        self._repeat_history: dict[tuple[str, int, str], deque] = {}
 
     def set_max_depth(self, new_max_depth: int):
         new_max = max(1, int(new_max_depth))
@@ -34,6 +32,8 @@ class HistoryModel:
         for card_bucket in self._card_frame_history.values():
             for param_name, old_buf in card_bucket.items():
                 card_bucket[param_name] = deque(old_buf, maxlen=self.max_depth)
+        for r_key, old_buf in self._repeat_history.items():
+            self._repeat_history[r_key] = deque(old_buf, maxlen=self.max_depth)
 
     def record_persistent_step(
         self,
@@ -42,7 +42,6 @@ class HistoryModel:
         all_card_params: list[str],
         present_values: dict
     ):
-        """Записывает один общий шаг для накопительной карточки (пришедшим -> val, остальным -> None)."""
         key = (view_name, card_idx)
         card_bucket = self._persistent_buffers.setdefault(key, {})
 
@@ -64,12 +63,6 @@ class HistoryModel:
         depth: int,
         sync_history: bool = False
     ) -> list:
-        """
-        Возвращает историю для накопительной карточки:
-        - sync_history=False: отбрасывает None, показывая последние depth реальных замеров подряд.
-        - sync_history=True: в 'Тек.' ставит актуальное последнее значение параметра,
-          а в '-1', '-2'... выводит синхронную ленту пакетов с прочерками '—'.
-        """
         if depth <= 0 or not view_name or not param_name:
             return []
         buf = self._persistent_buffers.get((view_name, card_idx), {}).get(param_name)
@@ -91,7 +84,6 @@ class HistoryModel:
         values_by_param: dict,
         branch_key: tuple = ("default",)
     ):
-        """Записывает кадр для обычной карточки (с сохранением прочерков для неактивных веток битового дискриминатора)."""
         key = (view_name, card_idx, branch_key)
         seq = self._card_seq.get(key, 0) + 1
         self._card_seq[key] = seq
@@ -109,7 +101,6 @@ class HistoryModel:
         depth: int,
         branch_key: tuple = ("default",)
     ) -> list:
-        """Возвращает покадровую историю обычной карточки (None для кадров, где поле отсутствовало)."""
         if depth <= 0 or not view_name or not param_name:
             return []
         key = (view_name, card_idx, branch_key)
@@ -128,6 +119,36 @@ class HistoryModel:
             result.append(seq_map.get(target_seq, None))
         return result
 
+    def record_repeat_frame(
+        self,
+        view_name: str,
+        card_idx: int,
+        block_id: str,
+        frame_entry: dict
+    ):
+        """Сохраняет распакованный пакет повторяющегося блока в историю карточки."""
+        key = (view_name, card_idx, block_id)
+        buf = self._repeat_history.get(key)
+        if buf is None:
+            buf = deque(maxlen=self.max_depth)
+            self._repeat_history[key] = buf
+        buf.appendleft(frame_entry)
+
+    def get_repeat_history(
+        self,
+        view_name: str,
+        card_idx: int,
+        block_id: str,
+        depth: int
+    ) -> list[dict]:
+        """Возвращает последние depth пакетов повторяющегося блока (от свежего к старому)."""
+        if depth <= 0 or not view_name or not block_id:
+            return []
+        buf = self._repeat_history.get((view_name, card_idx, block_id))
+        if not buf:
+            return []
+        return list(buf)[:depth]
+
     def clear_card(self, view_name: str, card_idx: int):
         """Полностью очищает накопленную историю для конкретной карточки."""
         self._persistent_buffers.pop((view_name, card_idx), None)
@@ -140,7 +161,15 @@ class HistoryModel:
             self._card_seq.pop(key, None)
             self._card_frame_history.pop(key, None)
 
+        repeat_keys = [
+            key for key in self._repeat_history.keys()
+            if key[0] == view_name and key[1] == card_idx
+        ]
+        for key in repeat_keys:
+            self._repeat_history.pop(key, None)
+
     def clear_all(self):
         self._persistent_buffers.clear()
         self._card_seq.clear()
         self._card_frame_history.clear()
+        self._repeat_history.clear()

@@ -333,7 +333,7 @@ class CmdViewManager:
         else:
             subprocess.Popen(['xdg-open', os.path.dirname(normalized_path)])
 
-    # === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 3 ИЗ 4) ===
+    # === ФАЙЛ: app/models/managers/CmdViewManager.py (ЧАСТЬ 3 ИЗ 4) ===
     def create_binary_structure_template(self, struct_name: str) -> tuple[bool, str]:
         """Создает файл-заготовку бинарной структуры в папке Structures/ со всеми примерами и инструкцией наверху."""
         if not struct_name:
@@ -351,7 +351,8 @@ class CmdViewManager:
                 "2. ДВА ФОРМАТА ФАЙЛА:",
                 "   А) Простой пакет фиксированного состава: укажите в корне массив 'Fields': [ ... ] (без 'Blocks').",
                 "   Б) Пакет с дискриминаторами и ветвлениями: укажите в корне массив 'Blocks': [ ... ].",
-                "3. ТИПЫ СИ: 'uint8_t', 'int8_t', 'uint16_t', 'int16_t', 'uint32_t', 'int32_t', 'uint64_t', 'int64_t', 'float', 'double', '<тип>:<биты>'.",
+                "3. ТИПЫ СИ И МАССИВЫ: 'uint8_t', 'int8_t', 'uint16_t', 'int16_t', 'uint32_t', 'int32_t', 'uint64_t', 'int64_t', 'float', 'double', '<тип>:<биты>'.",
+                "   Массивы задаются через размерность в типе ('uint16_t[16]') или ключ 'count': 16 — разворачиваются в Name[0]..Name[15].",
                 "   Опционально у любого поля/бита можно задать 'description': 'Комментарий' (появится значок ⓘ с подсказкой при наведении).",
                 "4. БИТОВЫЕ ПОЛЯ: 'bitfields': [{'name': 'Flag', 'offset': 0, 'width': 1, 'description': '...', 'values': {'0': 'Нет', '1': 'Да'}}].",
                 "   Если элементу задать 'id', он становится дискриминатором для условных битов внутри 'bitfields' и для блоков 'switch'.",
@@ -360,6 +361,7 @@ class CmdViewManager:
                 "   - 'fields': безусловный блок ('id', 'Fields': [...] или 'ref_struct': 'ИмяФайлаИзStructures').",
                 "   - 'discriminator': считывает селектор ('id', 'type', опционально 'values' и 'description'). Должен идти РАНЬШЕ, чем 'switch'.",
                 "   - 'switch': ветвление по 'discriminator_id' из словаря 'Variants' (ключи в HEX '0x01' или DEC '1').",
+                "   - 'repeat_until_end': накладывает шаблон ('Fields' или 'ref_struct') и сдвигает его до конца пакета; остаток неполных байт фиксируется автоматически.",
                 "   - 'overrides': накладывает изменения поверх 'ref_struct' (полная замена 'bitfields' или точечная правка 'bitfields_overrides')."
             ],
             "Structure_Name": struct_name,
@@ -403,7 +405,8 @@ class CmdViewManager:
                                 {"name": "Reserve_Bits", "offset": 28, "width": 4}
                             ]
                         },
-                        {"name": "Temp", "type": "int16_t", "description": "Температура платы электроники"}
+                        {"name": "Temp", "type": "int16_t", "description": "Температура платы электроники"},
+                        {"name": "Samples", "type": "uint16_t[4]", "description": "Массив из 4 отсчётов АЦП"}
                     ]
                 },
                 {
@@ -414,7 +417,8 @@ class CmdViewManager:
                         "0x00": "Пустой пакет",
                         "0x01": "Встроенные и битовые поля",
                         "0x02": "Ссылка ref_struct без изменений",
-                        "0x03": "Ссылка ref_struct с наложением overrides"
+                        "0x03": "Ссылка ref_struct с наложением overrides",
+                        "0x04": "Пакет с повторяющимися записями до конца"
                     }
                 },
                 {
@@ -441,14 +445,20 @@ class CmdViewManager:
                                     ]
                                 }
                             }
+                        },
+                        "0x04": {
+                            "Fields": [
+                                {"name": "RecordSeriesId", "type": "uint16_t"}
+                            ]
                         }
                     }
                 },
                 {
-                    "block_type": "fields",
-                    "id": "blk_footer",
+                    "block_type": "repeat_until_end",
+                    "id": "blk_repeat_records",
                     "Fields": [
-                        {"name": "Packet_Counter", "type": "uint16_t"}
+                        {"name": "RecIndex", "type": "uint16_t"},
+                        {"name": "RecValue", "type": "int16_t"}
                     ]
                 }
             ]
@@ -465,89 +475,96 @@ class CmdViewManager:
 
 
 # === ФАЙЛ: app/models/managers/CmdViewManager.py (ЧАСТЬ 4 ИЗ 4 — КОНЕЦ ФАЙЛА) ===
-    def create_empty_structure_template(self, struct_name: str) -> tuple[bool, str]:
-        """Создает файл-заготовку визуального отображения в папке ViewStructures/ с инструкцией наверху."""
-        if not struct_name:
-            return False, "Имя структуры отображения пустое"
+def create_empty_structure_template(self, struct_name: str) -> tuple[bool, str]:
+    """Создает файл-заготовку визуального отображения в папке ViewStructures/ с инструкцией наверху."""
+    if not struct_name:
+        return False, "Имя структуры отображения пустое"
 
-        view_path = self.view_structs_dir / f"{struct_name}.json"
-        if view_path.exists():
-            return False, f"Файл отображения {struct_name}.json уже существует!"
+    view_path = self.view_structs_dir / f"{struct_name}.json"
+    if view_path.exists():
+        return False, f"Файл отображения {struct_name}.json уже существует!"
 
-        view_template = {
-            "//_COMMENT_//": "ОПИСАНИЕ ВИЗУАЛЬНОГО ОТОБРАЖЕНИЯ (папка ViewStructures/). Определяет View_Name, TopBar и карточки Cards.",
-            "//_VIEW_GUIDE_//": [
-                "1. 'View_Name': человекочитаемый заголовок окна отображения.",
-                "2. 'Target_Structure': имя файла из папки 'Structures/' без '.json'.",
-                "3. 'TopBar': список плашек наверху {'source': '<имя_поля_или_id>', 'label': '<подпись>'}.",
-                "4. 'Cards': массив карточек ('label', 'show_mode': 'always' | 'on_data', 'items').",
-                "   В 'items': {'field': 'Temp', 'label': '...'}, {'bitfields_of': 'Status_Word', 'exclude': [...]}, {'block': 'sw_payload', 'exclude': [...]}."
-            ],
-            "View_Name": "Название отображения",
-            "Target_Structure": "Struct1",
-            "TopBar": [
-                {"source": "disc_packet_type", "label": "Тип пакета"},
-                {"source": "VarDataFlag", "label": "Метод расшифровки"}
-            ],
-            "Cards": [
-                {
-                    "label": "Основные параметры",
-                    "show_mode": "always",
-                    "items": [
-                        {"field": "Temp", "label": "Температура (°C)"},
-                        {"block": "sw_payload", "exclude": ["PadBits"]},
-                        {"field": "Packet_Counter", "label": "Счетчик пакетов"}
-                    ]
-                },
-                {
-                    "label": "Статусы прибора",
-                    "show_mode": "on_data",
-                    "items": [
-                        {"bitfields_of": "Status_Word", "exclude": ["Reserve_Bits"]}
-                    ]
-                }
-            ]
-        }
+    view_template = {
+        "//_COMMENT_//": "ОПИСАНИЕ ВИЗУАЛЬНОГО ОТОБРАЖЕНИЯ (папка ViewStructures/). Определяет View_Name, TopBar и карточки Cards.",
+        "//_VIEW_GUIDE_//": [
+            "1. 'View_Name': человекочитаемый заголовок окна отображения.",
+            "2. 'Target_Structure': имя файла из папки 'Structures/' без '.json'.",
+            "3. 'TopBar': список плашек наверху {'source': '<имя_поля_или_id>', 'label': '<подпись>', 'format': 'dec'|'hex'|'bin'}.",
+            "4. 'Cards': массив карточек ('label', 'show_mode': 'always' | 'on_data', 'all_data': true|false, 'items').",
+            "   Типы элементов в 'items':",
+            "   - {'field': 'Temp', 'label': '...'} — отдельное поле (или элемент массива 'Samples[0]');",
+            "   - {'bitfields_of': 'Status_Word', 'exclude': [...]} — битовые поля слова;",
+            "   - {'block': 'sw_payload', 'exclude': [...]} — все поля блока (в 'exclude' можно указать имя массива целиком без [i]);",
+            "   - {'repeat_block': 'blk_repeat_records', 'label': 'Записи', 'max_lines': 8, 'exclude': [...]} — текстовый лог повторяющегося блока до конца пакета (поддерживает Dec/Hex/Bin и синхронизируется с историей)."
+        ],
+        "View_Name": "Название отображения",
+        "Target_Structure": "Struct1",
+        "TopBar": [
+            {"source": "disc_packet_type", "label": "Тип пакета", "format": "hex"},
+            {"source": "VarDataFlag", "label": "Метод расшифровки", "format": "dec"}
+        ],
+        "Cards": [
+            {
+                "label": "Основные параметры",
+                "show_mode": "always",
+                "items": [
+                    {"field": "Temp", "label": "Температура (°C)"},
+                    {"block": "sw_payload", "exclude": ["PadBits"]},
+                    {"repeat_block": "blk_repeat_records", "label": "Повторяющиеся записи", "max_lines": 6}
+                ]
+            },
+            {
+                "label": "Статусы прибора",
+                "show_mode": "on_data",
+                "items": [
+                    {"bitfields_of": "Status_Word", "exclude": ["Reserve_Bits"]}
+                ]
+            }
+        ]
+    }
 
-        try:
-            with open(view_path, "w", encoding="utf-8") as f:
-                json.dump(view_template, f, ensure_ascii=False, indent=2)
-            self._views_cache = None
-            self._reveal_file_in_explorer(view_path)
-            return True, str(view_path)
-        except Exception as e:
-            return False, str(e)
+    try:
+        with open(view_path, "w", encoding="utf-8") as f:
+            json.dump(view_template, f, ensure_ascii=False, indent=2)
+        self._views_cache = None
+        self._reveal_file_in_explorer(view_path)
+        return True, str(view_path)
+    except Exception as e:
+        return False, str(e)
 
-    def delete_binary_structures(self, names: list[str]) -> bool:
-        """Удаляет выбранные JSON-файлы бинарных структур из папки Structures/."""
-        if not names or not self.structures_dir.exists():
-            return False
-        deleted_any = False
-        for name in names:
-            file_path = self.structures_dir / f"{name}.json"
-            if file_path.exists():
-                try:
-                    file_path.unlink()
-                    deleted_any = True
-                except Exception as e:
-                    print(f"[CmdViewManager] Ошибка удаления {file_path.name}: {e}")
-        if deleted_any:
-            self._structures_cache = None
-        return deleted_any
 
-    def delete_view_structures(self, names: list[str]) -> bool:
-        """Удаляет выбранные JSON-файлы визуальных отображений из папки ViewStructures/."""
-        if not names or not self.view_structs_dir.exists():
-            return False
-        deleted_any = False
-        for name in names:
-            file_path = self.view_structs_dir / f"{name}.json"
-            if file_path.exists():
-                try:
-                    file_path.unlink()
-                    deleted_any = True
-                except Exception as e:
-                    print(f"[CmdViewManager] Ошибка удаления {file_path.name}: {e}")
-        if deleted_any:
-            self._views_cache = None
-        return deleted_any
+def delete_binary_structures(self, names: list[str]) -> bool:
+    """Удаляет выбранные JSON-файлы бинарных структур из папки Structures/."""
+    if not names or not self.structures_dir.exists():
+        return False
+    deleted_any = False
+    for name in names:
+        file_path = self.structures_dir / f"{name}.json"
+        if file_path.exists():
+            try:
+                file_path.unlink()
+                deleted_any = True
+            except Exception as e:
+                print(f"[CmdViewManager] Ошибка удаления {file_path.name}: {e}")
+    if deleted_any:
+        self._structures_cache = None
+    return deleted_any
+
+
+def delete_view_structures(self, names: list[str]) -> bool:
+    """Удаляет выбранные JSON-файлы визуальных отображений из папки ViewStructures/."""
+    if not names or not self.view_structs_dir.exists():
+        return False
+    deleted_any = False
+    for name in names:
+        file_path = self.view_structs_dir / f"{name}.json"
+        if file_path.exists():
+            try:
+                file_path.unlink()
+                deleted_any = True
+            except Exception as e:
+                print(f"[CmdViewManager] Ошибка удаления {file_path.name}: {e}")
+    if deleted_any:
+        self._views_cache = None
+    return deleted_any
+
