@@ -154,7 +154,7 @@ class CmdPatternsManager:
             self._patterns_cache[protocol_name] = ordered
         except Exception as e:
             print(f"[CmdPatternsManager] Ошибка сохранения адресов: {e}")
-# === ФАЙЛ: app/models/CmdPatternsManager.py (ЧАСТЬ 2 ИЗ 2 — КОНЕЦ ФАЙЛА) ===
+# === ФАЙЛ: app/models/managers/CmdPatternsManager.py (ЧАСТЬ 2 ИЗ 2 — КОНЕЦ ФАЙЛА) ===
     def extract_pattern_data(
         self, protocol_name: str, pattern_name: str
     ) -> dict:

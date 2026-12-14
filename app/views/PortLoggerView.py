@@ -9,11 +9,11 @@ class PortLoggerView(QWidget):
     Обеспечивает вывод кодограмм с временными метками, очистку экрана и сохранение логов.
     """
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, log_manager: LogManager = None):
         super().__init__(parent)
 
-        # Инкапсулируем независимую модель менеджера логов на уровне представления
-        self.log_manager = LogManager()
+        # Используем единый экземпляр менеджера логов или создаём локальный при автономном запуске
+        self.log_manager = log_manager if log_manager is not None else LogManager()
 
         # Корневой слой всей панели — строго вертикальный
         self.main_layout = QVBoxLayout(self)

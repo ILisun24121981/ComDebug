@@ -18,6 +18,7 @@
   "switch_to_En": "CA 17 99 09 00 01 00 00 00 00 00 00 00 00 FE FF",
   "switch_to_IDS": "CA 17 99 09 00 09 00 00 00 00 00 00 00 00 36 FF",
   "switch_to_Uni": "CA 17 99 09 00 07 00 00 00 00 00 00 00 00 A8 FF",
+  "Temp1": "CA 17 AA 09 00 01 00 00 00 00 00 00 00 00 DC FF",
   "TX_debug": "0D 18 4F 00 00 E1 FF",
   "TX_power_OFF": "0D 18 10 00 00 27 FF",
   "TX_power_ON": "0D 18 11 00 00 08 FF",

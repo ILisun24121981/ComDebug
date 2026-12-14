@@ -1,5 +1,5 @@
 {
-  "__last_selected__": "FSK_TX_debug",
+  "__last_selected__": "FSK_RX_debug",
   "FSK_RX_and_Telesystem_debug": {
     "mappings": {
       "Get_status_V2": "Status_V2",

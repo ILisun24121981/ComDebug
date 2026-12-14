@@ -13,11 +13,11 @@ class SendCmdController(QObject):
     """
     save_pattern_requested = pyqtSignal(int, bytes)
 
-    def __init__(self, view):
+    def __init__(self, view, patterns_manager: CmdPatternsManager = None):
         super().__init__()
         self.view = view
 
-        self.patterns_manager = CmdPatternsManager()
+        self.patterns_manager = patterns_manager if patterns_manager is not None else CmdPatternsManager()
         self.active_protocol = "Gels"
         self.loaded_service_addrs = {"dst": "", "src": ""}
 

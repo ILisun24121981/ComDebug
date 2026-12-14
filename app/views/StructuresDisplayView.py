@@ -430,7 +430,8 @@ class StructuresDisplayView(QDialog):
             view_definitions: dict,
             is_unsaved: bool = False,
             parent=None,
-            all_structures: dict = None
+            all_structures: dict = None,
+            log_manager: LogManager = None
     ):
         super().__init__(parent)
         self.setWindowFlags(
@@ -443,7 +444,7 @@ class StructuresDisplayView(QDialog):
         self.view_definitions = view_definitions
         self.all_structures = all_structures or {}
         self.history_model = None
-        self.card_log_manager = LogManager()
+        self.card_log_manager = log_manager if log_manager is not None else LogManager()
         self.is_global_logging = False
         self._active_log_prefix = ""
 

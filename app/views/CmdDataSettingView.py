@@ -15,15 +15,22 @@ class CmdDataSettingView(QDialog):
     и визуальных отображений (ViewStructures/).
     """
 
-    def __init__(self, saved_commands: list[str], available_structures: dict, current_config: dict, parent=None):
+    def __init__(
+        self,
+        saved_commands: list[str],
+        available_structures: dict,
+        current_config: dict,
+        cmd_view_manager: CmdViewManager = None,
+        parent=None
+    ):
         super().__init__(parent)
         self.setWindowTitle("Настройка структур отображения данных")
         self.setFixedSize(640, 440)
         self.setModal(True)
 
-        self.cmd_view_manager = CmdViewManager()
+        self.cmd_view_manager = cmd_view_manager if cmd_view_manager is not None else CmdViewManager()
         self.available_views = available_structures
-        self.available_binary_structs = self.cmd_view_manager.load_available_binary_structures()
+        self.available_binary_structs = self.cmd_view_manager.load_available_binary_structures() or {}
         self.final_configuration = {}
         self.saved_commands = saved_commands
         self.current_config = current_config
@@ -44,6 +51,7 @@ class CmdDataSettingView(QDialog):
         layout.addWidget(self.table)
 
         self._populate_table_data(saved_commands, current_config)
+
 # === ФАЙЛ: app/views/CmdDataSettingView.py (ЧАСТЬ 2 ИЗ 5) ===
         buttons_layout = QHBoxLayout()
 

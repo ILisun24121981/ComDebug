@@ -4,6 +4,7 @@ from typing import Optional
 from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, QTimer, Qt
 from app.models.managers.ConfigManager import ConfigManager
 from app.models.managers.CmdPatternsManager import CmdPatternsManager
+from app.models.managers.LogManager import LogManager
 from app.models.protocols.IdsProtocol import IdsProtocol
 from app.models.protocols.GelsProtocol import GelsProtocol
 from app.models.protocols.ApsProtocol import ApsProtocol
@@ -30,6 +31,11 @@ class ApplicationController(QObject):
         self.main_window = main_window
         self.rx_buffer = bytearray()
 
+        # Единые экземпляры менеджеров для всего приложения
+        self.patterns_manager = CmdPatternsManager()
+        self.log_manager = LogManager()
+        self.main_window.port_logger_view.log_manager = self.log_manager
+
         self.is_transaction_active = False
         self.current_transaction_id = 0
         self._auto_polling_expected_addrs: Optional[tuple[int, int]] = None
@@ -49,12 +55,14 @@ class ApplicationController(QObject):
             view=self.main_window.port_logger_view
         )
         self.send_cmd_view = self.main_window.send_cmd_view
-        self.send_cmd_controller = SendCmdController(view=self.send_cmd_view)
+        self.send_cmd_controller = SendCmdController(
+            view=self.send_cmd_view,
+            patterns_manager=self.patterns_manager
+        )
         self.send_cmd_controller.on_command_ready_to_dispatch = (
             self.handle_manual_command_dispatch
         )
 
-        self.patterns_manager = CmdPatternsManager()
         self.send_cmd_controller.save_pattern_requested.connect(
             self.process_pattern_save_request
         )
@@ -82,7 +90,8 @@ class ApplicationController(QObject):
             view=self.main_window.cmd_data_view_pannel,
             config_manager=self.config_manager,
             patterns_manager=self.patterns_manager,
-            main_controller=self
+            main_controller=self,
+            log_manager=self.log_manager
         )
 
         self.auto_polling_controller.send_command_signal.connect(
@@ -97,6 +106,7 @@ class ApplicationController(QObject):
         self.com_port_controller.model.error_occurred.connect(self.handle_hardware_connection_error)
 
         self.main_window.root_controller = self
+
 # === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 2 ИЗ 6) ===
     def handle_session_start(self, protocol_name: str):
         self.rx_buffer.clear()

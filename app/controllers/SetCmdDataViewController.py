@@ -3,20 +3,23 @@ from PyQt6.QtCore import QObject
 from PyQt6.QtWidgets import QDialog, QMessageBox
 from app.views.CmdDataSettingView import CmdDataSettingView
 from app.models.managers.CmdViewManager import CmdViewManager
+from app.models.managers.LogManager import LogManager
 from app.views.ManageItemsDialog import ManageItemsDialog
 from app.controllers.ManageAutoPollingPatternsController import ManageAutoPollingPatternsController
+
 
 class SetCmdDataViewController(QObject):
     """
     Контроллер управления комплексными конфигурациями соответствия View КНБК (Gels/Aps MVC).
     """
 
-    def __init__(self, view, config_manager, patterns_manager, main_controller):
+    def __init__(self, view, config_manager, patterns_manager, main_controller, log_manager: LogManager = None):
         super().__init__()
         self.view = view
         self.config_manager = config_manager
         self.patterns_manager = patterns_manager
         self.main_controller = main_controller
+        self.log_manager = log_manager if log_manager is not None else LogManager()
 
         self.cmd_view_manager = CmdViewManager()
         self.active_protocol = "Gels"
@@ -144,11 +147,14 @@ class SetCmdDataViewController(QObject):
     def _execute_mapping_dialog(self) -> bool:
         saved_commands = self.patterns_manager.load_patterns_names(self.active_protocol)
         available_views = self.cmd_view_manager.load_available_view_structures()
+        if available_views is None:
+            return False
 
         dialog = CmdDataSettingView(
             saved_commands=saved_commands,
             available_structures=available_views,
             current_config=self.temp_in_memory_config,
+            cmd_view_manager=self.cmd_view_manager,
             parent=self.view.parent()
         )
 
@@ -244,7 +250,8 @@ class SetCmdDataViewController(QObject):
             view_definitions=view_definitions,
             is_unsaved=is_unsaved,
             parent=None,
-            all_structures=all_structures
+            all_structures=all_structures,
+            log_manager=self.log_manager
         )
         self.live_display_dialog = dialog
         dialog.destroyed.connect(self._on_display_dialog_destroyed)
