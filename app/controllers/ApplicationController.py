@@ -679,7 +679,7 @@ class ApplicationController(QObject):
             override_cfg = None
             current_mapping_name = panel.combo_patterns.currentText()
 
-        self.set_cmd_data_view_controller.display_math_controller.process_and_unpack_payload(
+        warning_msg = self.set_cmd_data_view_controller.display_math_controller.process_and_unpack_payload(
             active_proto=active_proto,
             current_pattern_name=current_mapping_name,
             command_code=sent_cmd,
@@ -687,3 +687,5 @@ class ApplicationController(QObject):
             override_config=override_cfg,
             sent_cmd_name=sent_cmd_name
         )
+        if warning_msg:
+            self.port_logger_controller.write_log("err", warning_msg)

@@ -78,6 +78,52 @@ class CardResizeGrip(QWidget):
             self._dragging = False
         super().mouseReleaseEvent(event)
 
+
+class RepeatTextResizeGrip(QFrame):
+    """Нижняя граница текстового лога для ручного изменения высоты мышью при появлении скролла."""
+    resized = pyqtSignal(int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedHeight(6)
+        self.setCursor(Qt.CursorShape.SizeVerCursor)
+        self.setToolTip("Потяните вверх/вниз для изменения высоты текстового поля")
+        self.setStyleSheet("""
+            RepeatTextResizeGrip {
+                background-color: #E6F2F7;
+                border: 1px solid #B0C4CE;
+                border-top: none;
+                border-bottom-left-radius: 2px;
+                border-bottom-right-radius: 2px;
+            }
+            RepeatTextResizeGrip:hover {
+                background-color: #C7E2EE;
+                border-color: #1D6477;
+            }
+        """)
+        self._dragging = False
+        self._start_y = 0
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._dragging = True
+            self._start_y = event.globalPosition().toPoint().y()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._dragging:
+            curr_y = event.globalPosition().toPoint().y()
+            delta = curr_y - self._start_y
+            if delta != 0:
+                self._start_y = curr_y
+                self.resized.emit(delta)
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._dragging = False
+        super().mouseReleaseEvent(event)
+
 # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 17) ===
 class DescriptionTooltipPopup(QFrame):
     """Всплывающая подсказка с тонкой равномерной рамкой 1px по всему периметру."""
@@ -718,7 +764,7 @@ class StructuresDisplayView(QDialog):
         )
 
         frame = QFrame()
-        frame.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
+        frame.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Maximum)
         frame.setStyleSheet("""
             QFrame { border: 1px solid #999999; border-radius: 4px; background-color: #FAFAFA; }
             QLabel { border: none; font-weight: bold; color: #444444; font-size: 11px; }
@@ -737,6 +783,7 @@ class StructuresDisplayView(QDialog):
         frame_layout = QVBoxLayout(content_container)
         frame_layout.setContentsMargins(4, 6, 4, 6)
         frame_layout.setSpacing(4)
+        frame_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         header_widget = QWidget()
         header_widget.setStyleSheet("border: none; background: transparent;")
@@ -813,11 +860,10 @@ class StructuresDisplayView(QDialog):
         repeat_container.setStyleSheet("border: none; background: transparent;")
         repeat_vbox = QVBoxLayout(repeat_container)
         repeat_vbox.setContentsMargins(0, 4, 0, 0)
-        repeat_vbox.setSpacing(6)
+        repeat_vbox.setSpacing(0)
+        repeat_vbox.setAlignment(Qt.AlignmentFlag.AlignTop)
         repeat_container.setVisible(False)
         frame_layout.addWidget(repeat_container)
-
-        frame_layout.addStretch()
 
         outer_layout.addWidget(content_container, stretch=1)
 
@@ -1329,9 +1375,57 @@ class StructuresDisplayView(QDialog):
         return inputs_map, label_widgets, row_labels_map
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9 ИЗ 17) ===
-    def _build_repeat_widgets(self, ui_refs: dict, card_meta: dict) -> list[dict]:
-        """Создаёт многострочные текстовые поля с ограничением по высоте max_lines для repeat_block."""
+    def _handle_repeat_text_resize(self, rw: dict, delta_y: int):
+        """Ручное изменение высоты текстового поля мышью за нижнюю границу."""
+        line_h = rw["line_h"]
+        min_h = line_h + 6
+        curr_h = rw["text_edit"].height()
+        new_h = max(min_h, curr_h + delta_y)
+        rw["manual_height"] = new_h
+        self._update_repeat_widget_height(rw)
+
+    def _update_repeat_widget_height(self, rw: dict):
+        """
+        Пересчитывает высоту текстового поля:
+        - если пользователь менял высоту вручную — сохраняет manual_height;
+        - иначе всегда держит высоту по умолчанию равной max_lines (или 10 строк, если не задано).
+        """
+        te: QPlainTextEdit = rw["text_edit"]
+        grip: RepeatTextResizeGrip = rw["resize_grip"]
+        line_h = rw["line_h"]
+        max_lines = rw["max_lines"]
+        manual_h = rw["manual_height"]
+
+        raw_text = te.toPlainText()
+        line_count = max(1, raw_text.count("\n") + 1) if raw_text else 1
+        limit_lines = max_lines if max_lines is not None else 10
+
+        has_overflow = line_count > limit_lines
+        has_h_scroll = te.horizontalScrollBar().maximum() > 0
+        extra_h_scroll = 12 if has_h_scroll else 0
+        one_line_h = line_h + 6 + extra_h_scroll
+
+        if manual_h is not None:
+            target_h = max(one_line_h, manual_h)
+        else:
+            target_h = limit_lines * line_h + 6 + extra_h_scroll
+
+        if te.height() != target_h:
+            te.setFixedHeight(target_h)
+            te.updateGeometry()
+            if te.parentWidget():
+                te.parentWidget().updateGeometry()
+            card_frame = rw.get("card_frame")
+            if card_frame is not None:
+                card_frame.adjustSize()
+
+        grip.setVisible(has_overflow or manual_h is not None or te.verticalScrollBar().maximum() > 0)
+
+    def _build_repeat_widgets(self, ui_refs: dict, card_meta: dict, card_frame: QFrame = None) -> list[dict]:
+        """Создаёт многострочные текстовые поля высотой max_lines с ручным изменением высоты при скролле."""
         repeat_vbox = ui_refs["repeat_vbox"]
+        repeat_vbox.setSpacing(0)
+        repeat_vbox.setAlignment(Qt.AlignmentFlag.AlignTop)
         repeat_widgets = []
         mono_font = QFont("Courier New", 9)
         line_h = QFontMetrics(mono_font).lineSpacing()
@@ -1344,13 +1438,15 @@ class StructuresDisplayView(QDialog):
                 continue
 
             lbl_text = str(item.get("label") or "").strip()
-            max_lines = max(1, int(item.get("max_lines", 6)))
+            raw_max_lines = item.get("max_lines")
+            max_lines = max(1, int(raw_max_lines)) if raw_max_lines is not None else None
             exclude_set = set(item.get("exclude", []))
 
             if lbl_text:
                 lbl = QLabel(lbl_text)
-                lbl.setStyleSheet("color: #1D6477; font-size: 11px; font-weight: bold;")
-                repeat_vbox.addWidget(lbl)
+                lbl.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+                lbl.setStyleSheet("color: #1D6477; font-size: 11px; font-weight: bold; margin-top: 2px; margin-bottom: 2px;")
+                repeat_vbox.addWidget(lbl, 0, Qt.AlignmentFlag.AlignTop)
 
             te = QPlainTextEdit()
             te.setReadOnly(True)
@@ -1358,6 +1454,7 @@ class StructuresDisplayView(QDialog):
             te.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
             te.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
             te.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            te.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             te.setPlaceholderText("Ожидание данных...")
             te.setStyleSheet("""
                 QPlainTextEdit {
@@ -1365,22 +1462,30 @@ class StructuresDisplayView(QDialog):
                     border-radius: 2px;
                     background-color: #FFFFFF;
                     color: #1A1A1A;
-                    padding: 3px;
+                    padding: 1px 3px;
                 }
             """)
-            max_h = max_lines * line_h + 12
-            te.setMinimumHeight(min(max_h, 2 * line_h + 12))
-            te.setMaximumHeight(max_h)
-            repeat_vbox.addWidget(te)
+            repeat_vbox.addWidget(te, 0, Qt.AlignmentFlag.AlignTop)
 
-            repeat_widgets.append({
+            grip = RepeatTextResizeGrip()
+            grip.setVisible(False)
+            repeat_vbox.addWidget(grip, 0, Qt.AlignmentFlag.AlignTop)
+
+            rw_entry = {
                 "block_id": block_id,
                 "label": lbl_text,
                 "max_lines": max_lines,
+                "line_h": line_h,
+                "manual_height": None,
                 "exclude_set": exclude_set,
                 "text_edit": te,
+                "resize_grip": grip,
+                "card_frame": card_frame,
                 "last_frames": []
-            })
+            }
+            self._update_repeat_widget_height(rw_entry)
+            grip.resized.connect(lambda dy, entry=rw_entry: self._handle_repeat_text_resize(entry, dy))
+            repeat_widgets.append(rw_entry)
 
         return repeat_widgets
 
@@ -1447,7 +1552,7 @@ class StructuresDisplayView(QDialog):
                 inputs_map, label_widgets, row_labels_map = self._populate_grid_rows(
                     ui_refs, initial_rows, hist_depth, is_sync_cfg, palette=combined_palette
                 )
-                repeat_widgets = self._build_repeat_widgets(ui_refs, card_meta)
+                repeat_widgets = self._build_repeat_widgets(ui_refs, card_meta, card_frame=frame)
 
                 is_initially_active = is_visible_cfg and (show_mode != "on_data")
 
@@ -1482,7 +1587,6 @@ class StructuresDisplayView(QDialog):
                 self.horizontal_layout.addWidget(frame)
 
         self.topbar_layout.addStretch()
-
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 17) ===
     def _relayout_cards(self):
@@ -1552,9 +1656,9 @@ class StructuresDisplayView(QDialog):
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 11 ИЗ 17) ===
     def _collect_schema_for_structure(
-        self,
-        struct_name: str,
-        visited: set = None
+            self,
+            struct_name: str,
+            visited: set = None
     ) -> tuple[list[dict], dict[str, list[dict]], dict[str, list[dict]], dict[str, str]]:
         if visited is None:
             visited = set()
@@ -1588,9 +1692,9 @@ class StructuresDisplayView(QDialog):
                         "color": str(bf.get("color", "")).strip(),
                         "description": str(bf.get("description", "")).strip()
                     })
-              if res:
-                  bf_by_parent.setdefault(parent_name, []).extend(res)
-              return res
+            if res:
+                bf_by_parent.setdefault(parent_name, []).extend(res)
+            return res
 
         def _extract_fields_list(f_list: list) -> list[dict]:
             extracted = []
@@ -1671,7 +1775,8 @@ class StructuresDisplayView(QDialog):
                         })
                 elif b_type in ("fields", "repeat_until_end", "repeat"):
                     if "ref_struct" in blk:
-                        sub_f, sub_bf, sub_blk, sub_pal = self._collect_schema_for_structure(blk["ref_struct"], visited.copy())
+                        sub_f, sub_bf, sub_blk, sub_pal = self._collect_schema_for_structure(blk["ref_struct"],
+                                                                                             visited.copy())
                         blk_collected.extend(sub_f)
                         palette.update(sub_pal)
                         for k, v in sub_bf.items():
@@ -1686,7 +1791,8 @@ class StructuresDisplayView(QDialog):
                         if not isinstance(var_def, dict):
                             continue
                         if "ref_struct" in var_def:
-                            sub_f, sub_bf, sub_blk, sub_pal = self._collect_schema_for_structure(var_def["ref_struct"], visited.copy())
+                            sub_f, sub_bf, sub_blk, sub_pal = self._collect_schema_for_structure(
+                                var_def["ref_struct"], visited.copy())
                             blk_collected.extend(sub_f)
                             palette.update(sub_pal)
                             for k, v in sub_bf.items():
@@ -1705,7 +1811,6 @@ class StructuresDisplayView(QDialog):
 
         visited.discard(struct_name)
         return all_fields, bf_by_parent, fields_by_block, palette
-
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 12 ИЗ 17) ===
     @staticmethod
@@ -2016,7 +2121,7 @@ class StructuresDisplayView(QDialog):
             self._render_card_values(view_name, card_ui)
 
     def _handle_card_clear_history(self, view_name: str, card_idx: int):
-        """Очищает историю выбранной карточки и сбрасывает отображаемые значения в '—'."""
+        """Очищает историю выбранной карточки, сохраняя заданную пользователем высоту текстовых полей."""
         cards_list = self.cards_registry.get(view_name, [])
         if not (0 <= card_idx < len(cards_list)):
             return
@@ -2028,6 +2133,7 @@ class StructuresDisplayView(QDialog):
         for rw in card_ui.get("repeat_widgets", []):
             rw["last_frames"] = []
             rw["text_edit"].clear()
+            self._update_repeat_widget_height(rw)
 
         view_meta = self.view_definitions.get(view_name, {})
         target_struct_name = view_meta.get("target_structure") or view_name
@@ -2158,6 +2264,8 @@ class StructuresDisplayView(QDialog):
                 else:
                     edit_widget.setText("—")
 
+        res = self._recalculate_card_widths(card_ui)
+
         for rw in card_ui.get("repeat_widgets", []):
             b_id = rw["block_id"]
             frames = (
@@ -2168,8 +2276,9 @@ class StructuresDisplayView(QDialog):
             txt = self._format_repeat_history_text(frames, fmt_type, rw["exclude_set"])
             if rw["text_edit"].toPlainText() != txt:
                 rw["text_edit"].setPlainText(txt)
+            self._update_repeat_widget_height(rw)
 
-        return self._recalculate_card_widths(card_ui)
+        return res
 
     @staticmethod
     def _to_signed_int(value: int, f_type: str) -> int:
@@ -2186,6 +2295,7 @@ class StructuresDisplayView(QDialog):
         if "int64" in f_type_clean or "long long" in f_type_clean:
             return value if value < 9223372036854775808 else value - 18446744073709551616
         return value
+
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 16 ИЗ 17) ===
     @staticmethod

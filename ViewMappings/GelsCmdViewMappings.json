@@ -1,5 +1,5 @@
 {
-  "__last_selected__": "Shock_Debug",
+  "__last_selected__": "Shock_debug",
   "FSK_RX_and_Telesystem_debug": {
     "mappings": {
       "Get_status_V2": "Status_V2",
@@ -17,9 +17,15 @@
       "TX_debug": "FSK_TX_debug"
     }
   },
-  "Shock_Debug": {
+  "Shock_debug": {
     "mappings": {
-      "Shock_Debug": "Shock_Debug"
+      "Shock_Debug": "Shock_debug"
+    }
+  },
+  "Telesystem_debug": {
+    "mappings": {
+      "Get_status_V2": "Status_V2",
+      "Get_TechV2": "PacketTechParam_V2_gamma16"
     }
   }
 }

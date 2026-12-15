@@ -357,6 +357,7 @@ class BinaryStructureParser:
         """
         Распаковывает структуру по имени из all_structures.
         Поддерживает блоки fields, discriminator, switch и repeat_until_end.
+        Фиксирует unpack_warning при нехватке байт для разбора структуры.
         """
         if struct_name not in all_structures:
             return None
@@ -368,6 +369,7 @@ class BinaryStructureParser:
         bitfields_by_parent = {}
         blocks_report = {}
         repeat_blocks_report = {}
+        unpack_warning = None
 
         if struct_meta.get("type", "static") != "dynamic":
             fields_list = struct_meta.get("fields", [])
@@ -376,7 +378,15 @@ class BinaryStructureParser:
                 discriminators_values, all_items, bitfields_by_parent
             )
             if not ok:
-                return None
+                return {
+                    "structure_name": struct_name,
+                    "colors": palette,
+                    "items": {},
+                    "bitfields": {},
+                    "blocks": {},
+                    "repeat_blocks": {},
+                    "unpack_warning": f"Недостаточно данных для структуры '{struct_name}' (получено {len(payload_bytes)} байт)"
+                }
 
             blocks_report["main"] = {
                 "label": struct_name,
@@ -388,7 +398,8 @@ class BinaryStructureParser:
                 "items": all_items,
                 "bitfields": bitfields_by_parent,
                 "blocks": blocks_report,
-                "repeat_blocks": repeat_blocks_report
+                "repeat_blocks": repeat_blocks_report,
+                "unpack_warning": None
             }
 
         blocks = struct_meta.get("blocks", [])
@@ -405,6 +416,7 @@ class BinaryStructureParser:
                     discriminators_values, all_items, bitfields_by_parent
                 )
                 if not ok:
+                    unpack_warning = f"Недостаточно данных в блоке '{b_id}' структуры '{struct_name}' (получено {len(payload_bytes)} байт)"
                     break
                 cursor = new_cursor
                 blocks_report[b_id] = {
@@ -433,6 +445,8 @@ class BinaryStructureParser:
                         })
 
                 trailing_bytes = max(0, len(payload_bytes) - cursor)
+                if not records and trailing_bytes > 0:
+                    unpack_warning = f"Недостаточно данных для записи блока '{b_id}' (осталось {trailing_bytes} байт)"
                 cursor = len(payload_bytes)
                 repeat_blocks_report[b_id] = {
                     "label": block.get("label", b_id),
@@ -461,6 +475,7 @@ class BinaryStructureParser:
                     discriminators_values, all_items, bitfields_by_parent
                 )
                 if not ok or not extracted:
+                    unpack_warning = f"Недостаточно данных для чтения дискриминатора '{disc_id}' (получено {len(payload_bytes)} байт)"
                     break
                 cursor = new_cursor
 
@@ -482,6 +497,7 @@ class BinaryStructureParser:
             elif b_type == "switch":
                 disc_id = block.get("discriminator_id", "")
                 if disc_id not in discriminators_values:
+                    unpack_warning = f"Отсутствует дискриминатор '{disc_id}' для блока '{b_id}'"
                     break
 
                 disc_val = discriminators_values[disc_id]
@@ -515,6 +531,7 @@ class BinaryStructureParser:
                     discriminators_values, all_items, bitfields_by_parent
                 )
                 if not ok:
+                    unpack_warning = f"Недостаточно данных в ветке '{var_label}' блока '{b_id}' (получено {len(payload_bytes)} байт)"
                     break
                 cursor = new_cursor
 
@@ -529,6 +546,8 @@ class BinaryStructureParser:
             "items": all_items,
             "bitfields": bitfields_by_parent,
             "blocks": blocks_report,
-            "repeat_blocks": repeat_blocks_report
+            "repeat_blocks": repeat_blocks_report,
+            "unpack_warning": unpack_warning
         }
+
 

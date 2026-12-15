@@ -1,5 +1,5 @@
 {
-  "DefaultPattern": "Shock_Debug",
+  "DefaultPattern": "Shock_debug",
   "FSK_RX_and_Telesystem_debug": {
     "mode": "custom",
     "global_interval_ms": 2000,
@@ -36,13 +36,26 @@
       }
     }
   },
-  "Shock_Debug": {
+  "Shock_debug": {
     "mode": "custom",
     "global_interval_ms": 2000,
     "chain_delay_ms": 5000,
     "patterns": {
       "Shock_Debug": {
-        "interval_ms": 1000
+        "interval_ms": 500
+      }
+    }
+  },
+  "Telesystem_debug": {
+    "mode": "custom",
+    "global_interval_ms": 2000,
+    "chain_delay_ms": 5000,
+    "patterns": {
+      "Get_status_V2": {
+        "interval_ms": 2000
+      },
+      "Get_TechV2": {
+        "interval_ms": 2000
       }
     }
   }

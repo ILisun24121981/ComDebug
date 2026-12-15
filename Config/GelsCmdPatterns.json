@@ -15,6 +15,7 @@
   "set_default_EN": "CA 17 65 01 00 01 74 FF",
   "set_default_IDS": "CA 17 65 01 00 09 70 FF",
   "set_default_Uni": "CA 17 65 01 00 07 77 FF",
+  "Shock_calibrate": "0D 09 2D 00 00 19 FF",
   "Shock_Debug": "0D 09 01 00 00 A0 FF",
   "switch_to_En": "CA 17 99 09 00 01 00 00 00 00 00 00 00 00 FE FF",
   "switch_to_IDS": "CA 17 99 09 00 09 00 00 00 00 00 00 00 00 36 FF",
