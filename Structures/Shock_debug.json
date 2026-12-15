@@ -1,0 +1,67 @@
+{
+  "//_COMMENT_//": "ОПИСАНИЕ БИНАРНОГО ПРОТОКОЛА (папка Structures/). Содержит ТОЛЬКО байты, типы Си, биты и ветвления (без настроек GUI).",
+  "//_STRUCTURES_GUIDE_//": [
+    "1. ОБЩИЕ ПРАВИЛА: Имя файла без '.json' — имя структуры ('Target_Structure' / 'ref_struct').",
+    "   Порядок байт: Aps -> Big-Endian (>), Gels/Uni -> Little-Endian (<).",
+    "2. ДВА ФОРМАТА ФАЙЛА:",
+    "   А) Простой пакет фиксированного состава: укажите в корне массив 'Fields': [ ... ] (без 'Blocks').",
+    "   Б) Пакет с дискриминаторами и ветвлениями: укажите в корне массив 'Blocks': [ ... ].",
+    "3. ТИПЫ СИ И МАССИВЫ: 'uint8_t', 'int8_t', 'uint16_t', 'int16_t', 'uint32_t', 'int32_t', 'uint64_t', 'int64_t', 'float', 'double', '<тип>:<биты>'.",
+    "   Массивы задаются через размерность в типе ('uint16_t[16]') или ключ 'count': 16 — разворачиваются в Name[0]..Name[15].",
+    "   Опционально у любого поля/бита можно задать 'description': 'Комментарий' (появится значок ⓘ с подсказкой при наведении).",
+    "4. БИТОВЫЕ ПОЛЯ: 'bitfields': [{'name': 'Flag', 'offset': 0, 'width': 1, 'description': '...', 'values': {'0': 'Нет', '1': 'Да'}}].",
+    "   Если элементу задать 'id', он становится дискриминатором для условных битов внутри 'bitfields' и для блоков 'switch'.",
+    "   Если бит-дискриминатор лежит в старших битах (например, offset: 15), опишите его в 'bitfields' первым.",
+    "5. ТИПЫ БЛОКОВ В 'Blocks' И НАЛОЖЕНИЕ МАСОК ('overrides'):",
+    "   - 'fields': безусловный блок ('id', 'Fields': [...] или 'ref_struct': 'ИмяФайлаИзStructures').",
+    "   - 'discriminator': считывает селектор ('id', 'type', опционально 'values' и 'description'). Должен идти РАНЬШЕ, чем 'switch'.",
+    "   - 'switch': ветвление по 'discriminator_id' из словаря 'Variants' (ключи в HEX '0x01' или DEC '1').",
+    "   - 'repeat_until_end': накладывает шаблон ('Fields' или 'ref_struct') и сдвигает его до конца пакета; остаток неполных байт фиксируется автоматически.",
+    "   - 'overrides': накладывает изменения поверх 'ref_struct' (полная замена 'bitfields' или точечная правка 'bitfields_overrides')."
+  ],
+  "Structure_Name": "Shock_debug",
+  "Blocks": [
+    {
+      "block_type": "fields",
+      "id": "blk_head",
+      "label": "Head",
+      "Fields": [
+        {
+          "name": "SumImpact",
+          "type": "uint32_t"
+        },
+        {
+          "name": "CurImpact",
+          "type": "float"
+        },
+        {
+          "name": "GistogramStepG",
+          "type": "float"
+        },
+        {
+          "name": "CurShockCount",
+          "type": "uint16_t"
+        }
+      ]
+    },
+    {
+      "block_type": "repeat_until_end",
+      "id": "blk_cur_shock_param",
+      "label": "CurShockParam",
+      "Fields": [
+        {
+          "name": "ShockCount",
+          "type": "uint16_t"
+        },
+        {
+          "name": "RmsIndex",
+          "type": "uint32_t"
+        },
+        {
+          "name": "RmsValueG",
+          "type": "float"
+        }
+      ]
+    }
+  ]
+}

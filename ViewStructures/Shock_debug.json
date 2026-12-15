@@ -1,0 +1,63 @@
+{
+  "//_COMMENT_//": "ОПИСАНИЕ ВИЗУАЛЬНОГО ОТОБРАЖЕНИЯ (папка ViewStructures/). Определяет View_Name, TopBar и карточки Cards.",
+  "//_VIEW_GUIDE_//": [
+    "1. 'View_Name': человекочитаемый заголовок окна отображения.",
+    "2. 'Target_Structure': имя файла из папки 'Structures/' без '.json'.",
+    "3. 'TopBar': список плашек наверху {'source': '<имя_поля_или_id>', 'label': '<подпись>', 'format': 'dec'|'hex'|'bin'}.",
+    "4. 'Cards': массив карточек ('label', 'show_mode': 'always' | 'on_data', 'all_data': true|false, 'items').",
+    "   Типы элементов в 'items':",
+    "   - {'field': 'Temp', 'label': '...'} — отдельное поле (или элемент массива 'Samples[0]');",
+    "   - {'bitfields_of': 'Status_Word', 'exclude': [...]} — битовые поля слова;",
+    "   - {'block': 'sw_payload', 'exclude': [...]} — все поля блока (в 'exclude' можно указать имя массива целиком без [i]);",
+    "   - {'repeat_block': 'blk_repeat_records', 'label': 'Записи', 'max_lines': 8, 'exclude': [...]} — текстовый лог повторяющегося блока до конца пакета (поддерживает Dec/Hex/Bin и синхронизируется с историей)."
+  ],
+  "View_Name": "Shock_debug",
+  "Target_Structure": "Shock_debug",
+  "TopBar": [
+    {
+      "source": "SumImpact",
+      "label": "SumImpact",
+      "format": "dec"
+    },
+    {
+      "source": "CurImpact",
+      "label": "CurImpact",
+      "format": "dec"
+    },
+    {
+      "source": "CurShockCount",
+      "label": "CurShockCount",
+      "format": "dec"
+    }
+  ],
+  "Cards": [
+    {
+      "label": "Параметры ударов",
+      "show_mode": "always",
+      "history_depth": 5,
+      "items": [
+        {
+          "field": "SumImpact",
+          "label": "SumImpact"
+        },
+        {
+          "field": "CurImpact",
+          "label": "CurImpact"
+        },
+        {
+          "field": "GistogramStepG",
+          "label": "GistogramStepG"
+        },
+        {
+          "field": "CurShockCount",
+          "label": "CurShockCount"
+        },
+        {
+          "repeat_block": "blk_cur_shock_param",
+          "label": "CurShockParam",
+          "max_lines": 3
+        }
+      ]
+    }
+  ]
+}
