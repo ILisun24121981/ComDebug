@@ -11,8 +11,8 @@
     "   - {'block': 'sw_payload', 'exclude': [...]} — все поля блока (в 'exclude' можно указать имя массива целиком без [i]);",
     "   - {'repeat_block': 'blk_repeat_records', 'label': 'Записи', 'max_lines': 8, 'exclude': [...]} — текстовый лог повторяющегося блока до конца пакета (поддерживает Dec/Hex/Bin и синхронизируется с историей)."
   ],
-  "View_Name": "Shock_debug",
-  "Target_Structure": "Shock_debug",
+  "View_Name": "DebugShockParams",
+  "Target_Structure": "DebugShockParams",
   "TopBar": [
     {
       "source": "SumImpact",

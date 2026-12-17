@@ -19,7 +19,9 @@
   },
   "Shock_debug": {
     "mappings": {
-      "Shock_Debug": "Shock_debug"
+      "Shock_get_ShockParams": "DebugShockParams",
+      "Shock_get_Work_info": "DebugShockWorkInfo",
+      "TX_debug": "FSK_TX_debug"
     }
   },
   "Telesystem_debug": {

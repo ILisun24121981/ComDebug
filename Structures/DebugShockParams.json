@@ -19,7 +19,7 @@
     "   - 'repeat_until_end': накладывает шаблон ('Fields' или 'ref_struct') и сдвигает его до конца пакета; остаток неполных байт фиксируется автоматически.",
     "   - 'overrides': накладывает изменения поверх 'ref_struct' (полная замена 'bitfields' или точечная правка 'bitfields_overrides')."
   ],
-  "Structure_Name": "Shock_debug",
+  "Structure_Name": "DebugShockParams",
   "Blocks": [
     {
       "block_type": "fields",
@@ -32,10 +32,6 @@
         },
         {
           "name": "CurImpact",
-          "type": "float"
-        },
-        {
-          "name": "GistogramStepG",
           "type": "float"
         },
         {

@@ -1,0 +1,51 @@
+{
+  "View_Name": "Параметры работы модуля (DebugShockWorkInfo)",
+  "Target_Structure": "DebugShockWorkInfo",
+  "TopBar": [
+    {
+      "source": "CurState",
+      "label": "CurState",
+      "format": "dec"
+    }
+  ],
+  "Cards": [
+    {
+      "label": "Параметры работы модуля",
+      "show_mode": "always",
+      "items": [
+        {
+          "field": "CurState",
+          "label": "CurState"
+        },
+        {
+          "field": "GistogramStepRmsG",
+          "label": "Шаг Rms (G)"
+        },
+        {
+          "field": "GistogramStepRmsV",
+          "label": "Шаг Rms (В)"
+        },
+        {
+          "field": "BiasV",
+          "label": "Смещение АЦП (В)"
+        },
+        {
+          "field": "BiasCh0V",
+          "label": "Смещение кан. 0 (В)"
+        },
+        {
+          "field": "BiasCh1V",
+          "label": "Смещение кан. 1 (В)"
+        },
+        {
+          "field": "OffsetCh0Coef",
+          "label": "Коэф. смещения кан. 0"
+        },
+        {
+          "field": "OffsetCh1Coef",
+          "label": "Коэф. смещения кан. 1"
+        }
+      ]
+    }
+  ]
+}

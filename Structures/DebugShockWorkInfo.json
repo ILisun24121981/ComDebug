@@ -1,0 +1,74 @@
+{
+  "colors": {
+    "GREEN": "#E6F4EA",
+    "RED": "#FDECEA",
+    "YELLOW": "#FFF8E1",
+    "BLUE": "#E6F2F7"
+  },
+  "Structure_Name": "DebugShockWorkInfo",
+  "Total_Size_Bytes": 29,
+  "Fields": [
+    {
+      "name": "CurState",
+      "type": "uint8_t",
+      "description": "Текущее состояние конечного автомата модуля (State)",
+      "values": {
+        "0": {
+          "label": "Idle (Модуль остановлен)",
+          "color": "BLUE"
+        },
+        "1": {
+          "label": "Measurment (Ожидание удара и измерение)",
+          "color": "GREEN"
+        },
+        "2": {
+          "label": "BiasCalibration (Быстрая калибровка Bias)",
+          "color": "YELLOW"
+        },
+        "3": {
+          "label": "OffsetCalibrartion (Калибровка Offset X и Y)",
+          "color": "YELLOW"
+        },
+        "4": {
+          "label": "Fault (Ошибка)",
+          "color": "RED"
+        }
+      }
+    },
+    {
+      "name": "GistogramStepRmsG",
+      "type": "float",
+      "description": "Шаг гистограммы по Rms в G"
+    },
+    {
+      "name": "GistogramStepRmsV",
+      "type": "float",
+      "description": "Шаг гистограммы по Rms в вольтах"
+    },
+    {
+      "name": "BiasV",
+      "type": "float",
+      "description": "Смещение АЦП (в вольтах)"
+    },
+    {
+      "name": "BiasCh0V",
+      "type": "float",
+      "description": "Смещение сигнала 0 (в вольтах)"
+    },
+    {
+      "name": "BiasCh1V",
+      "type": "float",
+      "description": "Смещение сигнала 1 (в вольтах)"
+    },
+    {
+      "name": "OffsetCh0Coef",
+      "type": "float",
+      "description": "Коэффициент коррекции смещения канала 0"
+    },
+    {
+      "name": "OffsetCh1Coef",
+      "type": "float",
+      "description": "Коэффициент коррекции смещения канала 1"
+    }
+  ]
+}
