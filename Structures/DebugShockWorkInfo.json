@@ -11,22 +11,22 @@
     {
       "name": "CurState",
       "type": "uint8_t",
-      "description": "Текущее состояние конечного автомата модуля (State)",
+      "description": "Текущее состояние конечного \n автомата модуля (State)",
       "values": {
         "0": {
           "label": "Idle (Модуль остановлен)",
           "color": "BLUE"
         },
         "1": {
-          "label": "Measurment (Ожидание удара и измерение)",
+          "label": "Measurment \n (Ожидание удара и измерение)",
           "color": "GREEN"
         },
         "2": {
-          "label": "BiasCalibration (Быстрая калибровка Bias)",
+          "label": "BiasCalibration \n (Быстрая калибровка Bias)",
           "color": "YELLOW"
         },
         "3": {
-          "label": "OffsetCalibrartion (Калибровка Offset X и Y)",
+          "label": "OffsetCalibrartion \n (Калибровка Offset X и Y)",
           "color": "YELLOW"
         },
         "4": {
@@ -38,37 +38,37 @@
     {
       "name": "GistogramStepRmsG",
       "type": "float",
-      "description": "Шаг гистограммы по Rms в G"
+      "description": "Шаг гистограммы \n по Rms в G"
     },
     {
       "name": "GistogramStepRmsV",
       "type": "float",
-      "description": "Шаг гистограммы по Rms в вольтах"
+      "description": "Шаг гистограммы \n по Rms в вольтах"
     },
     {
       "name": "BiasV",
       "type": "float",
-      "description": "Смещение АЦП (в вольтах)"
+      "description": "Смещение АЦП \n (в вольтах)"
     },
     {
       "name": "BiasCh0V",
       "type": "float",
-      "description": "Смещение сигнала 0 (в вольтах)"
+      "description": "Смещение сигнала 0 \n (в вольтах)"
     },
     {
       "name": "BiasCh1V",
       "type": "float",
-      "description": "Смещение сигнала 1 (в вольтах)"
+      "description": "Смещение сигнала 1 \n (в вольтах)"
     },
     {
       "name": "OffsetCh0Coef",
       "type": "float",
-      "description": "Коэффициент коррекции смещения канала 0"
+      "description": "Коэффициент коррекции \n смещения канала 0"
     },
     {
       "name": "OffsetCh1Coef",
       "type": "float",
-      "description": "Коэффициент коррекции смещения канала 1"
+      "description": "Коэффициент коррекции \n смещения канала 1"
     }
   ]
 }

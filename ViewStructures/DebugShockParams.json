@@ -55,7 +55,7 @@
         {
           "repeat_block": "blk_cur_shock_param",
           "label": "CurShockParam",
-          "max_lines": 3
+          "max_lines": 10
         }
       ]
     }

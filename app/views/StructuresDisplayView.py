@@ -158,6 +158,7 @@ class DescriptionTooltipPopup(QFrame):
         layout.setSpacing(0)
 
         self.text_label = QLabel()
+        self.text_label.setTextFormat(Qt.TextFormat.PlainText)
         self.text_label.setWordWrap(True)
         self.text_label.setMaximumWidth(340)
         layout.addWidget(self.text_label)
@@ -169,7 +170,18 @@ class DescriptionTooltipPopup(QFrame):
         popup = cls._instance
         if popup.text_label.text() != text:
             popup.text_label.setText(text)
-            popup.adjustSize()
+            fm = popup.text_label.fontMetrics()
+            lines = text.splitlines() or [text]
+            max_line_w = max(fm.horizontalAdvance(line) for line in lines)
+            target_lbl_w = min(340, max(10, max_line_w + 4))
+            target_lbl_h = popup.text_label.heightForWidth(target_lbl_w)
+            if target_lbl_h <= 0:
+                target_lbl_h = fm.boundingRect(
+                    0, 0, target_lbl_w, 10000,
+                    Qt.TextFlag.TextWordWrap, text
+                ).height()
+            popup.text_label.setFixedSize(target_lbl_w, target_lbl_h)
+            popup.setFixedSize(target_lbl_w + 16, target_lbl_h + 10)
 
         x = cursor_pos.x() + 16
         y = cursor_pos.y() - 4
@@ -252,6 +264,7 @@ class ParamDescriptionLabel(QLabel):
         if self._description:
             DescriptionTooltipPopup.hide_tooltip()
         super().leaveEvent(event)
+
 # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 17) ===
 class CardLogNameDialog(QDialog):
     """
@@ -764,7 +777,7 @@ class StructuresDisplayView(QDialog):
         )
 
         frame = QFrame()
-        frame.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Maximum)
+        frame.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         frame.setStyleSheet("""
             QFrame { border: 1px solid #999999; border-radius: 4px; background-color: #FAFAFA; }
             QLabel { border: none; font-weight: bold; color: #444444; font-size: 11px; }
@@ -1386,9 +1399,10 @@ class StructuresDisplayView(QDialog):
 
     def _update_repeat_widget_height(self, rw: dict):
         """
-        Пересчитывает высоту текстового поля:
+        Пересчитывает высоту текстового поля строго сверху вниз (с сохранением привязки карточки к TopBar):
         - если пользователь менял высоту вручную — сохраняет manual_height;
-        - иначе всегда держит высоту по умолчанию равной max_lines (или 10 строк, если не задано).
+        - иначе всегда держит высоту по умолчанию равной max_lines (или 10 строк, если не задано);
+        - нижний ползунок ручного растягивания доступен всегда.
         """
         te: QPlainTextEdit = rw["text_edit"]
         grip: RepeatTextResizeGrip = rw["resize_grip"]
@@ -1396,11 +1410,8 @@ class StructuresDisplayView(QDialog):
         max_lines = rw["max_lines"]
         manual_h = rw["manual_height"]
 
-        raw_text = te.toPlainText()
-        line_count = max(1, raw_text.count("\n") + 1) if raw_text else 1
         limit_lines = max_lines if max_lines is not None else 10
 
-        has_overflow = line_count > limit_lines
         has_h_scroll = te.horizontalScrollBar().maximum() > 0
         extra_h_scroll = 12 if has_h_scroll else 0
         one_line_h = line_h + 6 + extra_h_scroll
@@ -1417,12 +1428,13 @@ class StructuresDisplayView(QDialog):
                 te.parentWidget().updateGeometry()
             card_frame = rw.get("card_frame")
             if card_frame is not None:
-                card_frame.adjustSize()
+                card_frame.updateGeometry()
 
-        grip.setVisible(has_overflow or manual_h is not None or te.verticalScrollBar().maximum() > 0)
+        if not grip.isVisible():
+            grip.setVisible(True)
 
     def _build_repeat_widgets(self, ui_refs: dict, card_meta: dict, card_frame: QFrame = None) -> list[dict]:
-        """Создаёт многострочные текстовые поля высотой max_lines с ручным изменением высоты при скролле."""
+        """Создаёт многострочные текстовые поля высотой max_lines с постоянным ручным изменением высоты вниз."""
         repeat_vbox = ui_refs["repeat_vbox"]
         repeat_vbox.setSpacing(0)
         repeat_vbox.setAlignment(Qt.AlignmentFlag.AlignTop)
@@ -1468,7 +1480,7 @@ class StructuresDisplayView(QDialog):
             repeat_vbox.addWidget(te, 0, Qt.AlignmentFlag.AlignTop)
 
             grip = RepeatTextResizeGrip()
-            grip.setVisible(False)
+            grip.setVisible(True)
             repeat_vbox.addWidget(grip, 0, Qt.AlignmentFlag.AlignTop)
 
             rw_entry = {
@@ -1584,7 +1596,7 @@ class StructuresDisplayView(QDialog):
                 self._recalculate_card_widths(card_entry)
                 self.cards_registry[view_name].append(card_entry)
                 self._ordered_cards.append(card_entry)
-                self.horizontal_layout.addWidget(frame)
+                self.horizontal_layout.addWidget(frame, 0, Qt.AlignmentFlag.AlignTop)
 
         self.topbar_layout.addStretch()
 
