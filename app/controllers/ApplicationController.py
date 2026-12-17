@@ -417,7 +417,7 @@ class ApplicationController(QObject):
                         self._finish_manual_command_override()
                     elif self.auto_polling_controller.is_running:
                         self.auto_polling_controller.schedule_next_step()
-# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 5 ИЗ 6) ===
+    # === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 5 ИЗ 6) ===
     def _get_active_protocol_instance(self, proto_name: str):
         if proto_name == "Gels":
             return self.gels_protocol_instance
@@ -444,25 +444,9 @@ class ApplicationController(QObject):
             inst.set_expected_addrs(expected_addrs)
 
     def on_auto_polling_started(self, execution_queue: list[dict]):
-        """Один раз при старте автоопроса фиксирует ожидаемые адреса ответа по шаблону."""
-        proto_name = self.com_port_controller.active_protocol_name
-        patterns = self.patterns_manager._read_file(proto_name)
+        """Сбрасывает состояние перехвата при старте автоопроса (адреса ставятся перед каждым шагом)."""
         self._auto_polling_expected_addrs = None
         self._manual_override_active = False
-
-        for item in execution_queue:
-            raw_data = patterns.get(item.get("name", ""), "")
-            if isinstance(raw_data, str) and raw_data.strip():
-                try:
-                    pkt = bytes.fromhex(raw_data.replace(" ", ""))
-                    addrs = self._compute_expected_response_addrs(proto_name, pkt)
-                    if addrs is not None:
-                        self._auto_polling_expected_addrs = addrs
-                        break
-                except ValueError:
-                    continue
-
-        self._apply_expected_addrs_to_protocol(proto_name, self._auto_polling_expected_addrs)
 
     def on_auto_polling_stopped(self):
         """Сбрасывает зафиксированные адреса автоопроса при его остановке."""
@@ -560,7 +544,7 @@ class ApplicationController(QObject):
         if save_controller.execute_save(proto, full_packet):
             saved_name = save_view.get_pattern_name()
             self.send_cmd_controller.sync_patterns_after_save(proto, saved_name)
-# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 6 ИЗ 6 — КОНЕЦ ФАЙЛА) ===
+    # === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 6 ИЗ 6 — КОНЕЦ ФАЙЛА) ===
     def process_ids_panel_pattern_save(self, selected_ids: list):
         if not self.ids_protocol_instance:
             return
@@ -648,6 +632,12 @@ class ApplicationController(QObject):
             self.port_logger_controller.write_log("err", "ОТВЕТ НЕ ПОЛУЧЕН ДО ОТПРАВКИ СЛЕДУЮЩЕГО ЗАПРОСА")
             self.is_transaction_active = False
             self.global_timeout_timer.stop()
+
+        # Обновляем ожидаемые адреса ответа под текущую отправляемую команду автоопроса
+        expected_addrs = self._compute_expected_response_addrs(proto_name, full_packet)
+        self._auto_polling_expected_addrs = expected_addrs
+        self._apply_expected_addrs_to_protocol(proto_name, expected_addrs)
+
         try:
             self.com_port_controller.model.send_data(full_packet)
             self._start_global_timeout_timer()

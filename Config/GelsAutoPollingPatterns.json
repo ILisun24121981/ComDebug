@@ -1,5 +1,5 @@
 {
-  "DefaultPattern": "FSK_TX_debug",
+  "DefaultPattern": "Shock_get_ShockParams",
   "FSK_RX_and_Telesystem_debug": {
     "mode": "custom",
     "global_interval_ms": 2000,
@@ -43,6 +43,9 @@
     "patterns": {
       "Shock_get_ShockParams": {
         "interval_ms": 1000
+      },
+      "TX_debug": {
+        "interval_ms": 2000
       }
     }
   },
