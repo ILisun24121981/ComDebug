@@ -1,0 +1,39 @@
+{
+  "Structure_Name": "CurRemaptableInfo",
+  "Blocks": [
+    {
+      "block_type": "fields",
+      "id": "blk_header",
+      "label": "Заголовок таблицы",
+      "Fields": [
+        {
+          "name": "BadBlockCount",
+          "type": "uint32_t",
+          "description": "Количество плохих блоков в таблице"
+        },
+        {
+          "name": "BadBlockTableSize",
+          "type": "uint32_t",
+          "description": "Размер таблицы переадресации"
+        }
+      ]
+    },
+    {
+      "block_type": "repeat_until_end",
+      "id": "blk_remap_pairs",
+      "label": "Записи переадресации",
+      "Fields": [
+        {
+          "name": "badBlockNumber",
+          "type": "uint16_t",
+          "description": "Номер блока, который переадресуем"
+        },
+        {
+          "name": "remapBlockNumber",
+          "type": "uint16_t",
+          "description": "Номер блока, куда переадресуем"
+        }
+      ]
+    }
+  ]
+}

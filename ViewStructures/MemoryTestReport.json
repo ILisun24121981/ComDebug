@@ -1,0 +1,28 @@
+{
+  "View_Name": "Отчет о плохих блоках",
+  "Target_Structure": "MemoryTestReport",
+  "TopBar": [
+    {
+      "source": "ItemCount",
+      "label": "Кол-во плохих блоков",
+      "format": "dec"
+    }
+  ],
+  "Cards": [
+    {
+      "label": "Отчет по сбойным блокам",
+      "show_mode": "always",
+      "items": [
+        {
+          "field": "ItemCount",
+          "label": "Количество плохих блоков"
+        },
+        {
+          "repeat_block": "blk_report_items",
+          "label": "Таблица отчета (BlockNumber, Error)",
+          "max_lines": 12
+        }
+      ]
+    }
+  ]
+}

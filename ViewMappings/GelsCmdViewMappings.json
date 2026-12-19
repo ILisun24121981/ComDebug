@@ -1,5 +1,5 @@
 {
-  "__last_selected__": "Shock_debug",
+  "__last_selected__": "MemTest_CurRemapInfo",
   "FSK_RX_and_Telesystem_debug": {
     "mappings": {
       "Get_status_V2": "Status_V2",
@@ -15,6 +15,16 @@
   "FSK_TX_debug": {
     "mappings": {
       "TX_debug": "FSK_TX_debug"
+    }
+  },
+  "MemTest_CurRemapInfo": {
+    "mappings": {
+      "MemTest_Get_CurRemapInfo": "CurRemaptableInfo"
+    }
+  },
+  "MemTest_DiagReport": {
+    "mappings": {
+      "MemTest_Get_DiagReport": "MemoryTestReport"
     }
   },
   "Shock_debug": {

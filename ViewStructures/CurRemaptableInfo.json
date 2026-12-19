@@ -1,0 +1,37 @@
+{
+  "View_Name": "Таблица переадресации сбойных блоков",
+  "Target_Structure": "CurRemaptableInfo",
+  "TopBar": [
+    {
+      "source": "BadBlockCount",
+      "label": "Кол-во Bad-блоков",
+      "format": "dec"
+    },
+    {
+      "source": "BadBlockTableSize",
+      "label": "Размер таблицы",
+      "format": "dec"
+    }
+  ],
+  "Cards": [
+    {
+      "label": "Параметры и пары переадресации",
+      "show_mode": "always",
+      "items": [
+        {
+          "field": "BadBlockCount",
+          "label": "Количество плохих блоков"
+        },
+        {
+          "field": "BadBlockTableSize",
+          "label": "Размер таблицы"
+        },
+        {
+          "repeat_block": "blk_remap_pairs",
+          "label": "Пары переадресации (badBlockNumber -> remapBlockNumber)",
+          "max_lines": 12
+        }
+      ]
+    }
+  ]
+}

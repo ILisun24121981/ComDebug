@@ -1,0 +1,44 @@
+{
+  "Structure_Name": "MemoryTestReport",
+  "Blocks": [
+    {
+      "block_type": "fields",
+      "id": "blk_header",
+      "label": "Заголовок отчета",
+      "Fields": [
+        {
+          "name": "ItemCount",
+          "type": "uint32_t",
+          "description": "Количество плохих блоков"
+        }
+      ]
+    },
+    {
+      "block_type": "repeat_until_end",
+      "id": "blk_report_items",
+      "label": "Таблица отчета",
+      "Fields": [
+        {
+          "name": "BlockNumber",
+          "type": "uint32_t",
+          "description": "Номер плохого блока"
+        },
+        {
+          "name": "Error",
+          "type": "uint16_t",
+          "description": "Причина ошибки (PagedMemory::Error)",
+          "values": {
+            "0": "NoError",
+            "1": "WrongAddress",
+            "2": "HardwareFail",
+            "3": "TimeoutFail",
+            "4": "EccFail",
+            "5": "BadBlock",
+            "6": "BadBlockRemapFail",
+            "7": "TemperatureError"
+          }
+        }
+      ]
+    }
+  ]
+}

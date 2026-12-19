@@ -1,0 +1,29 @@
+{
+  "View_Name": "Карта памяти (MemoryMap)",
+  "Target_Structure": "MemoryMap",
+  "TopBar": [
+    {
+      "source": "areasCount",
+      "label": "Областей в памяти",
+      "format": "dec"
+    }
+  ],
+  "Cards": [
+    {
+      "label": "Карта памяти (MemoryMap)",
+      "show_mode": "always",
+      "history_depth": 5,
+      "items": [
+        {
+          "field": "areasCount",
+          "label": "Количество областей"
+        },
+        {
+          "repeat_block": "blk_areas",
+          "label": "Области регистрации (Area)",
+          "max_lines": 10
+        }
+      ]
+    }
+  ]
+}

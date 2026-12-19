@@ -11,6 +11,65 @@ from PyQt6.QtCore import Qt, pyqtSlot, pyqtSignal, QSize
 from app.models.managers.LogManager import LogManager
 
 
+class DraggableCardTitleLabel(QLabel):
+    """Кликабельный заголовок карточки, позволяющий менять порядок карточек перетаскиванием мышью."""
+    drag_started = pyqtSignal(int)
+    drag_moved = pyqtSignal(int)
+    drag_finished = pyqtSignal()
+
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(text, parent)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.setToolTip("Зажмите левую кнопку мыши и потяните влево/вправо, чтобы переставить карточку")
+        self._dragging = False
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._dragging = True
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            self.drag_started.emit(event.globalPosition().toPoint().x())
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._dragging:
+            self.drag_moved.emit(event.globalPosition().toPoint().x())
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self._dragging:
+            self._dragging = False
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            self.drag_finished.emit()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+
+class ValueCellLabel(QLabel):
+    """Ячейка значения параметра с поддержкой переноса строк (\n) и выделения мышью."""
+
+    def __init__(self, text: str = "—", is_current: bool = True, parent=None):
+        super().__init__(text, parent)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.setCursor(Qt.CursorShape.IBeamCursor)
+        if is_current:
+            self.setStyleSheet(
+                "border: 1px solid #CCCCCC; border-radius: 1px; background-color: #FFFFFF; "
+                "color: #0000FF; font-family: monospace; font-size: 11px; padding: 1px 2px;"
+            )
+        else:
+            self.setStyleSheet(
+                "border: 1px solid #DCDCDC; border-radius: 1px; background-color: #F2F4F7; "
+                "color: #555555; font-family: monospace; font-size: 11px; padding: 1px 2px;"
+            )
+
+
 class VerticalLabel(QLabel):
     """Вертикальная кликабельная метка, сжатая по высоте ровно под длину текста."""
     clicked = pyqtSignal()
@@ -124,6 +183,8 @@ class RepeatTextResizeGrip(QFrame):
             self._dragging = False
         super().mouseReleaseEvent(event)
 
+
+
 # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 17) ===
 class DescriptionTooltipPopup(QFrame):
     """Всплывающая подсказка с тонкой равномерной рамкой 1px по всему периметру."""
@@ -173,13 +234,12 @@ class DescriptionTooltipPopup(QFrame):
             fm = popup.text_label.fontMetrics()
             lines = text.splitlines() or [text]
             max_line_w = max(fm.horizontalAdvance(line) for line in lines)
-            target_lbl_w = min(340, max(10, max_line_w + 4))
-            target_lbl_h = popup.text_label.heightForWidth(target_lbl_w)
-            if target_lbl_h <= 0:
-                target_lbl_h = fm.boundingRect(
-                    0, 0, target_lbl_w, 10000,
-                    Qt.TextFlag.TextWordWrap, text
-                ).height()
+            target_lbl_w = min(340, max(10, max_line_w + 6))
+            rect = fm.boundingRect(
+                0, 0, target_lbl_w, 10000,
+                Qt.TextFlag.TextWordWrap, text
+            )
+            target_lbl_h = max(fm.lineSpacing() * len(lines), rect.height()) + 2
             popup.text_label.setFixedSize(target_lbl_w, target_lbl_h)
             popup.setFixedSize(target_lbl_w + 16, target_lbl_h + 10)
 
@@ -212,6 +272,7 @@ class ParamDescriptionLabel(QLabel):
         self._description = ""
         self._is_bit = bool(is_bit)
         super().__init__(self._base_text, parent)
+        self.setTextFormat(Qt.TextFormat.PlainText)
         self.set_description(description)
         self.apply_background_color("")
 
@@ -236,18 +297,18 @@ class ParamDescriptionLabel(QLabel):
             weight = "normal" if self._is_bit else "bold"
             self.setStyleSheet(
                 f"background-color: {clean_color}; color: {text_color}; "
-                f"font-weight: {weight}; font-size: 11px; border-radius: 2px; padding-left: 3px; padding-right: 3px;"
+                f"font-weight: {weight}; font-size: 11px; border-radius: 2px; padding: 1px 3px;"
             )
         else:
             if self._is_bit:
                 self.setStyleSheet(
                     "background-color: transparent; color: #1D6477; font-weight: normal; "
-                    "font-size: 11px; padding-left: 3px; padding-right: 3px;"
+                    "font-size: 11px; padding: 1px 3px;"
                 )
             else:
                 self.setStyleSheet(
                     "background-color: transparent; color: #444444; font-weight: bold; "
-                    "font-size: 11px; padding-left: 3px; padding-right: 3px;"
+                    "font-size: 11px; padding: 1px 3px;"
                 )
 
     def enterEvent(self, event):
@@ -264,6 +325,7 @@ class ParamDescriptionLabel(QLabel):
         if self._description:
             DescriptionTooltipPopup.hide_tooltip()
         super().leaveEvent(event)
+
 
 # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 17) ===
 class CardLogNameDialog(QDialog):
@@ -769,7 +831,7 @@ class StructuresDisplayView(QDialog):
         on_collapse_toggled,
         on_menu_requested,
         on_manual_resized
-    ) -> tuple[QFrame, QLabel, dict]:
+    ) -> tuple[QFrame, DraggableCardTitleLabel, dict]:
         btn_style = (
             "QPushButton { border: 1px solid #B0C4CE; border-radius: 2px; background-color: #E6F2F7; "
             "color: #1D6477; font-weight: bold; font-size: 11px; padding: 0px; }"
@@ -820,7 +882,7 @@ class StructuresDisplayView(QDialog):
         )
         header_layout.addWidget(btn_menu)
 
-        title_lbl = QLabel(title_text)
+        title_lbl = DraggableCardTitleLabel(title_text)
         title_lbl.setStyleSheet("color: #1D6477; font-size: 12px; font-weight: bold;")
         title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header_layout.addWidget(title_lbl, stretch=1)
@@ -935,6 +997,7 @@ class StructuresDisplayView(QDialog):
             or card_meta.get("all_data", False)
             or card_meta.get("keep_rows", False)
         )
+
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 17) ===
     def _open_card_settings_menu(self, view_name: str, card_idx: int, anchor_btn: QPushButton):
@@ -1127,6 +1190,13 @@ class StructuresDisplayView(QDialog):
                     widget.hide()
                     widget.deleteLater()
 
+    @staticmethod
+    def _max_line_advance(metrics: QFontMetrics, text: str) -> int:
+        lines = str(text or "").splitlines()
+        if not lines:
+            return 0
+        return max(metrics.horizontalAdvance(line) for line in lines)
+
     def _estimate_max_text_for_row(self, r_info: dict, fmt_type: str) -> str:
         f_type = r_info.get("type", "uint32_t")
         v_map = r_info.get("values_map", {})
@@ -1134,7 +1204,8 @@ class StructuresDisplayView(QDialog):
         if fmt_type == "dec" and isinstance(v_map, dict):
             for k, label_txt in v_map.items():
                 candidates.append(f"{k} ({label_txt})")
-        return max(candidates, key=len)
+        val_metrics = QFontMetrics(QFont("monospace", 9))
+        return max(candidates, key=lambda s: self._max_line_advance(val_metrics, s))
 
     def _reset_card_manual_width(self, card_ui: dict):
         card_ui["manual_card_width"] = None
@@ -1169,6 +1240,7 @@ class StructuresDisplayView(QDialog):
         fmt_type = card_ui.get("format", "dec")
         sync_history = bool(card_ui.get("sync_history", False))
         lbl_widgets = card_ui.get("label_widgets", [])
+        row_labels_map = card_ui.get("row_labels_map", {})
         inputs_map = card_ui.get("inputs", {})
         last_rows = card_ui.get("last_rows", [])
         repeat_widgets = card_ui.get("repeat_widgets", [])
@@ -1176,12 +1248,13 @@ class StructuresDisplayView(QDialog):
 
         lbl_metrics = QFontMetrics(QFont("Segoe UI", 9, QFont.Weight.Bold))
         val_metrics = QFontMetrics(QFont("monospace", 9))
+        row_line_h = max(lbl_metrics.lineSpacing(), val_metrics.lineSpacing())
 
         max_lbl_w = max(self.MIN_LABEL_WIDTH, card_ui.get("max_seen_lbl_w", self.MIN_LABEL_WIDTH))
         if depth > 1:
             max_lbl_w = max(max_lbl_w, lbl_metrics.horizontalAdvance("Параметр") + 10)
         for lbl in lbl_widgets:
-            max_lbl_w = max(max_lbl_w, lbl_metrics.horizontalAdvance(lbl.text()) + 14)
+            max_lbl_w = max(max_lbl_w, self._max_line_advance(lbl_metrics, lbl.text()) + 14)
         card_ui["max_seen_lbl_w"] = max_lbl_w
 
         max_val_w = max(self.MIN_VAL_WIDTH, card_ui.get("max_seen_val_w", self.MIN_VAL_WIDTH))
@@ -1195,14 +1268,28 @@ class StructuresDisplayView(QDialog):
             max_val_w = max(max_val_w, lbl_metrics.horizontalAdvance(hdr_txt) + 12)
         for edits_list in inputs_map.values():
             for edit in edits_list:
-                max_val_w = max(max_val_w, val_metrics.horizontalAdvance(edit.text()) + 14)
+                max_val_w = max(max_val_w, self._max_line_advance(val_metrics, edit.text()) + 14)
         for r_info in last_rows:
             worst_str = self._estimate_max_text_for_row(r_info, fmt_type)
-            max_val_w = max(max_val_w, val_metrics.horizontalAdvance(worst_str) + 14)
+            max_val_w = max(max_val_w, self._max_line_advance(val_metrics, worst_str) + 14)
         card_ui["max_seen_val_w"] = max_val_w
 
         for lbl in lbl_widgets:
             lbl.setFixedWidth(max_lbl_w)
+
+        for r_info in last_rows:
+            r_key = r_info["row_key"]
+            lbl_w = row_labels_map.get(r_key)
+            edits_list = inputs_map.get(r_key, [])
+            num_lines = max(1, len((lbl_w.text() if lbl_w else "").splitlines()))
+            for edit in edits_list:
+                num_lines = max(num_lines, len(edit.text().splitlines()))
+            target_row_h = 18 if num_lines == 1 else (num_lines * row_line_h + 4)
+            if lbl_w is not None and lbl_w.height() != target_row_h:
+                lbl_w.setFixedHeight(target_row_h)
+            for edit in edits_list:
+                if edit.height() != target_row_h:
+                    edit.setFixedHeight(target_row_h)
 
         plain_title = f"{card_ui['base_label'].upper()} ● REC" if card_ui.get("is_logging") else card_ui["base_label"].upper()
         title_min_w = lbl_metrics.horizontalAdvance(plain_title) + 76
@@ -1260,6 +1347,7 @@ class StructuresDisplayView(QDialog):
             return True
         return False
 
+
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 17) ===
     @staticmethod
     def _resolve_color_alias(raw_color: str, palette: dict = None) -> str:
@@ -1298,7 +1386,7 @@ class StructuresDisplayView(QDialog):
             history_depth: int = 1,
             sync_history: bool = False,
             palette: dict = None
-    ) -> tuple[dict[str, list[QLineEdit]], list[QLabel], dict[str, ParamDescriptionLabel]]:
+    ) -> tuple[dict[str, list[ValueCellLabel]], list[QLabel], dict[str, ParamDescriptionLabel]]:
         fixed_widget = ui_refs["fixed_widget"]
         hist_widget = ui_refs["hist_widget"]
         fixed_grid = ui_refs["fixed_grid"]
@@ -1365,20 +1453,11 @@ class StructuresDisplayView(QDialog):
             row_edits = []
             for col_idx in range(depth):
                 cell_parent = fixed_widget if col_idx == 0 else hist_widget
-                val_input = QLineEdit("—", parent=cell_parent)
-                val_input.setReadOnly(True)
+                val_input = ValueCellLabel("—", is_current=(col_idx == 0), parent=cell_parent)
                 val_input.setFixedHeight(18)
                 if col_idx == 0:
-                    val_input.setStyleSheet(
-                        "border: 1px solid #CCCCCC; border-radius: 1px; background-color: #FFFFFF; "
-                        "color: #0000FF; font-family: monospace; font-size: 11px; padding-left: 2px;"
-                    )
                     fixed_grid.addWidget(val_input, grid_row, 1)
                 else:
-                    val_input.setStyleSheet(
-                        "border: 1px solid #DCDCDC; border-radius: 1px; background-color: #F2F4F7; "
-                        "color: #555555; font-family: monospace; font-size: 11px; padding-left: 2px;"
-                    )
                     hist_grid.addWidget(val_input, grid_row, col_idx - 1)
                 val_input.show()
                 row_edits.append(val_input)
@@ -1387,7 +1466,8 @@ class StructuresDisplayView(QDialog):
 
         return inputs_map, label_widgets, row_labels_map
 
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9 ИЗ 17) ===
+
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9.1 ИЗ 17) ===
     def _handle_repeat_text_resize(self, rw: dict, delta_y: int):
         """Ручное изменение высоты текстового поля мышью за нижнюю границу."""
         line_h = rw["line_h"]
@@ -1501,6 +1581,7 @@ class StructuresDisplayView(QDialog):
 
         return repeat_widgets
 
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9.2 ИЗ 17) ===
     def _build_all_views(self, active_mappings: dict, view_definitions: dict):
         used_view_names = set(active_mappings.values())
         if not used_view_names:
@@ -1593,6 +1674,10 @@ class StructuresDisplayView(QDialog):
                     "max_seen_val_w": self.MIN_VAL_WIDTH,
                     "manual_card_width": None
                 }
+                title_lbl.drag_started.connect(lambda gx, c=card_entry: self._on_card_drag_start(c, gx))
+                title_lbl.drag_moved.connect(lambda gx, c=card_entry: self._on_card_drag_move(c, gx))
+                title_lbl.drag_finished.connect(lambda c=card_entry: self._on_card_drag_end(c))
+
                 self._recalculate_card_widths(card_entry)
                 self.cards_registry[view_name].append(card_entry)
                 self._ordered_cards.append(card_entry)
@@ -1600,10 +1685,78 @@ class StructuresDisplayView(QDialog):
 
         self.topbar_layout.addStretch()
 
+
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 17) ===
+    def _on_card_drag_start(self, card_ui: dict, global_x: int):
+        """Визуально выделяет перетаскиваемую карточку при зажатии заголовка."""
+        card_ui["frame"].setStyleSheet("""
+            QFrame { border: 2px solid #1D6477; border-radius: 4px; background-color: #F0F7FA; }
+            QLabel { border: none; font-weight: bold; color: #444444; font-size: 11px; }
+            QLineEdit {
+                border: 1px solid #CCCCCC; border-radius: 1px; background-color: #FFFFFF;
+                color: #0000FF; font-family: monospace; font-size: 11px; height: 18px; padding-left: 2px;
+            }
+        """)
+
+    def _on_card_drag_move(self, card_ui: dict, global_x: int):
+        """Меняет карточку местами с соседними развёрнутыми карточками при пересечении их центра."""
+        if card_ui not in self._ordered_cards:
+            return
+
+        visible_expanded = [
+            c for c in self._ordered_cards
+            if c.get("visible", True)
+            and c.get("has_active_data", True)
+            and not c.get("collapsed", False)
+        ]
+        if len(visible_expanded) < 2 or card_ui not in visible_expanded:
+            return
+
+        vis_idx = visible_expanded.index(card_ui)
+        swapped = False
+
+        if vis_idx > 0:
+            left_card = visible_expanded[vis_idx - 1]
+            left_frame = left_card["frame"]
+            left_center_x = left_frame.mapToGlobal(left_frame.rect().center()).x()
+            if global_x < left_center_x:
+                i1 = self._ordered_cards.index(card_ui)
+                i2 = self._ordered_cards.index(left_card)
+                self._ordered_cards[i1], self._ordered_cards[i2] = self._ordered_cards[i2], self._ordered_cards[i1]
+                swapped = True
+
+        if not swapped and vis_idx < len(visible_expanded) - 1:
+            right_card = visible_expanded[vis_idx + 1]
+            right_frame = right_card["frame"]
+            right_center_x = right_frame.mapToGlobal(right_frame.rect().center()).x()
+            if global_x > right_center_x:
+                i1 = self._ordered_cards.index(card_ui)
+                i2 = self._ordered_cards.index(right_card)
+                self._ordered_cards[i1], self._ordered_cards[i2] = self._ordered_cards[i2], self._ordered_cards[i1]
+                swapped = True
+
+        if swapped:
+            self._relayout_cards()
+
+    def _on_card_drag_end(self, card_ui: dict):
+        """Возвращает стандартную рамку карточки после завершения перетаскивания."""
+        card_ui["frame"].setStyleSheet("""
+            QFrame { border: 1px solid #999999; border-radius: 4px; background-color: #FAFAFA; }
+            QLabel { border: none; font-weight: bold; color: #444444; font-size: 11px; }
+            QLineEdit {
+                border: 1px solid #CCCCCC; border-radius: 1px; background-color: #FFFFFF;
+                color: #0000FF; font-family: monospace; font-size: 11px; height: 18px; padding-left: 2px;
+            }
+        """)
+
     def _relayout_cards(self):
         while self.collapsed_dock_layout.count():
             item = self.collapsed_dock_layout.takeAt(0)
+            if item.widget():
+                item.widget().setParent(None)
+
+        while self.horizontal_layout.count():
+            item = self.horizontal_layout.takeAt(0)
             if item.widget():
                 item.widget().setParent(None)
 
@@ -1641,8 +1794,10 @@ class StructuresDisplayView(QDialog):
                 has_collapsed = True
             else:
                 tab.setVisible(False)
+                self.horizontal_layout.addWidget(frame, 0, Qt.AlignmentFlag.AlignTop)
                 frame.setVisible(True)
 
+        self.horizontal_layout.addStretch()
         self.collapsed_dock.setVisible(has_collapsed)
 
     @staticmethod
@@ -2260,6 +2415,7 @@ class StructuresDisplayView(QDialog):
             current_val = hist_values[0] if hist_values else r_info.get("value")
             lbl_widget = row_labels_map.get(r_key)
             if lbl_widget is not None:
+                lbl_widget._base_text = r_info["display_label"]
                 lbl_widget.set_description(r_info.get("description", ""))
                 eff_color = self._resolve_effective_row_color(r_info, current_val, palette)
                 lbl_widget.apply_background_color(eff_color)
@@ -2363,7 +2519,10 @@ class StructuresDisplayView(QDialog):
 
         log_path = card_ui["log_file_path"]
         fmt_type = card_ui.get("format", "dec")
-        current_headers = [r.get("display_label") or r.get("param_name", "") for r in effective_rows]
+        current_headers = [
+            " ".join(str(r.get("display_label") or r.get("param_name", "")).splitlines()).strip()
+            for r in effective_rows
+        ]
 
         if not card_ui.get("log_headers"):
             if not self.card_log_manager.write_card_log_header(log_path, current_headers):
@@ -2372,12 +2531,13 @@ class StructuresDisplayView(QDialog):
 
         row_by_header = {}
         for r_info in effective_rows:
-            hdr = r_info.get("display_label") or r_info.get("param_name", "")
+            hdr = " ".join(str(r_info.get("display_label") or r_info.get("param_name", "")).splitlines()).strip()
             val = r_info.get("value")
             if val is not None:
-                row_by_header[hdr] = self._format_value(
+                raw_formatted = self._format_value(
                     val, r_info["type"], fmt_type, r_info.get("values_map", {})
                 )
+                row_by_header[hdr] = " ".join(str(raw_formatted).splitlines()).strip()
             else:
                 row_by_header[hdr] = "—"
 
@@ -2491,4 +2651,5 @@ class StructuresDisplayView(QDialog):
             self._render_card_values(view_name, card_ui)
             if effective_rows:
                 self._record_card_telemetry_log_line(card_ui, effective_rows)
+
 
