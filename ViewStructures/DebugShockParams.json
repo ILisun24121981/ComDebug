@@ -34,7 +34,7 @@
     {
       "label": "Параметры ударов",
       "show_mode": "always",
-      "history_depth": 5,
+      "history_depth": 0,
       "items": [
         {
           "field": "SumImpact",

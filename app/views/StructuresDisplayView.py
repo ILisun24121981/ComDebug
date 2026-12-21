@@ -883,12 +883,12 @@ class StructuresDisplayView(QDialog):
         )
         header_layout.addWidget(btn_menu)
 
-        btn_expand_hist = QPushButton("▢")
+        btn_expand_hist = QPushButton("☐")
         btn_expand_hist.setFixedSize(22, 22)
         btn_expand_hist.setToolTip("Развернуть историю карточки на всю ширину")
         btn_expand_hist.setStyleSheet(
             "QPushButton { border: 1px solid #B0C4CE; border-radius: 2px; background-color: #E6F2F7; "
-            "color: #1D6477; font-weight: bold; font-size: 12px; padding: 0px; }"
+            "color: #1D6477; font-weight: bold; font-size: 13px; padding: 0px; }"
             "QPushButton:hover { background-color: #D0E6EE; border-color: #1D6477; }"
         )
         btn_expand_hist.setVisible(False)
@@ -1011,6 +1011,7 @@ class StructuresDisplayView(QDialog):
             or card_meta.get("all_data", False)
             or card_meta.get("keep_rows", False)
         )
+
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 17) ===
     def _open_card_settings_menu(self, view_name: str, card_idx: int, anchor_btn: QPushButton):
@@ -1275,7 +1276,6 @@ class StructuresDisplayView(QDialog):
         repeat_widgets = card_ui.get("repeat_widgets", [])
         has_repeat = len(repeat_widgets) > 0
 
-        # Кнопка разворачивания истории (квадратик в стиле Windows) видна только при истории > 1 элемента
         btn_expand_hist = ui.get("btn_expand_hist")
         if btn_expand_hist is not None:
             can_expand = hist_cols > 1 and bool(last_rows)
@@ -1284,7 +1284,7 @@ class StructuresDisplayView(QDialog):
                 btn_expand_hist.setText("❐")
                 btn_expand_hist.setToolTip("Вернуть компактную ширину истории карточки")
             else:
-                btn_expand_hist.setText("▢")
+                btn_expand_hist.setText("☐")
                 btn_expand_hist.setToolTip("Развернуть историю карточки на всю длину")
 
         lbl_metrics = QFontMetrics(QFont("Segoe UI", 9, QFont.Weight.Bold))
@@ -1339,8 +1339,6 @@ class StructuresDisplayView(QDialog):
         fixed_part_w = max_lbl_w + self.GRID_SPACING + max_val_w
         hist_content_w = hist_cols * max_val_w + max(0, hist_cols - 1) * self.GRID_SPACING
 
-        # В обычном режиме без скролла отображаем не более 1 элемента истории;
-        # при нажатой кнопке расширения (is_hist_expanded) разворачиваем все hist_cols элементов.
         visible_hist_cols = hist_cols if is_hist_expanded else min(1, hist_cols)
         visible_hist_w = (
             visible_hist_cols * max_val_w + max(0, visible_hist_cols - 1) * self.GRID_SPACING
@@ -1444,6 +1442,7 @@ class StructuresDisplayView(QDialog):
 
         if self.width() != final_win_w:
             self.resize(final_win_w, self.height())
+
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 17) ===
     @staticmethod
