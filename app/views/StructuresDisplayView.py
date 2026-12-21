@@ -565,6 +565,7 @@ class StructuresDisplayView(QWidget):
             | Qt.WindowType.WindowMaximizeButtonHint
             | Qt.WindowType.WindowCloseButtonHint
         )
+        self.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, False)
 
         self.view_definitions = view_definitions
         self.all_structures = all_structures or {}
@@ -589,7 +590,7 @@ class StructuresDisplayView(QWidget):
         top_row_layout.setContentsMargins(0, 0, 0, 0)
         top_row_layout.setSpacing(8)
 
-        self.btn_view_menu = QPushButton("⋮")
+        self.btn_view_menu = QPushButton("⋮", self)
         self.btn_view_menu.setFixedSize(26, 26)
         self.btn_view_menu.setToolTip("Настройки отображения и записи логов")
         self.btn_view_menu.setStyleSheet(
@@ -600,7 +601,7 @@ class StructuresDisplayView(QWidget):
         self.btn_view_menu.clicked.connect(self._open_view_settings_menu)
         top_row_layout.addWidget(self.btn_view_menu, 0, Qt.AlignmentFlag.AlignVCenter)
 
-        self.topbar_frame = QFrame()
+        self.topbar_frame = QFrame(self)
         self.topbar_frame.setStyleSheet("""
             QFrame { border: 1px solid #1D6477; border-radius: 4px; background-color: #E6F2F7; }
             QLabel { border: none; background: transparent; color: #123E4A; font-size: 12px; font-weight: bold; }
@@ -612,12 +613,12 @@ class StructuresDisplayView(QWidget):
         top_row_layout.addWidget(self.topbar_frame, stretch=1)
         main_layout.addLayout(top_row_layout)
 
-        workspace_widget = QWidget()
+        workspace_widget = QWidget(self)
         workspace_layout = QHBoxLayout(workspace_widget)
         workspace_layout.setContentsMargins(0, 0, 0, 0)
         workspace_layout.setSpacing(8)
 
-        self.collapsed_dock = QWidget()
+        self.collapsed_dock = QWidget(workspace_widget)
         self.collapsed_dock.setStyleSheet("background: transparent;")
         self.collapsed_dock_layout = QGridLayout(self.collapsed_dock)
         self.collapsed_dock_layout.setContentsMargins(0, 5, 0, 5)
@@ -626,11 +627,11 @@ class StructuresDisplayView(QWidget):
         self.collapsed_dock.setVisible(False)
         workspace_layout.addWidget(self.collapsed_dock)
 
-        self.scroll_area = QScrollArea()
+        self.scroll_area = QScrollArea(workspace_widget)
         self.scroll_area.setWidgetResizable(True)
         self.scroll_area.setStyleSheet("border: none; background-color: #EAEAEA;")
 
-        self.scroll_content_widget = QWidget()
+        self.scroll_content_widget = QWidget(self.scroll_area)
         self.horizontal_layout = QHBoxLayout(self.scroll_content_widget)
         self.horizontal_layout.setContentsMargins(5, 5, 5, 5)
         self.horizontal_layout.setSpacing(12)
@@ -642,7 +643,7 @@ class StructuresDisplayView(QWidget):
         workspace_layout.addWidget(self.scroll_area, stretch=1)
         main_layout.addWidget(workspace_widget, stretch=1)
 
-        self.unsaved_label = QLabel("Данный шаблон отображения не сохранен")
+        self.unsaved_label = QLabel("Данный шаблон отображения не сохранен", self)
         self.unsaved_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.unsaved_label.setStyleSheet("color: #D9534F; font-weight: bold; font-size: 12px; padding: 2px;")
         self.unsaved_label.setVisible(is_unsaved)
@@ -726,7 +727,7 @@ class StructuresDisplayView(QWidget):
         vbox.setContentsMargins(10, 6, 10, 6)
         vbox.setSpacing(8)
 
-        chk_log = QCheckBox("Запись лога")
+        chk_log = QCheckBox("Запись лога", box)
         chk_log.setChecked(self.is_global_logging)
         chk_log.setStyleSheet("QCheckBox { color: #000000; font-size: 11px; font-weight: bold; spacing: 6px; }")
         chk_log.toggled.connect(
@@ -734,7 +735,7 @@ class StructuresDisplayView(QWidget):
         )
         vbox.addWidget(chk_log)
 
-        btn_save_view = QPushButton("Сохранить настройки")
+        btn_save_view = QPushButton("Сохранить настройки", box)
         btn_save_view.setStyleSheet(
             "QPushButton { background-color: #1D6477; color: #FFFFFF; font-weight: bold; "
             "border-radius: 3px; padding: 5px 10px; font-size: 11px; }"
@@ -923,26 +924,26 @@ class StructuresDisplayView(QWidget):
         outer_layout.setContentsMargins(0, 0, 0, 0)
         outer_layout.setSpacing(0)
 
-        content_container = QWidget()
+        content_container = QWidget(frame)
         content_container.setStyleSheet("border: none; background: transparent;")
         frame_layout = QVBoxLayout(content_container)
         frame_layout.setContentsMargins(4, 6, 4, 6)
         frame_layout.setSpacing(4)
         frame_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        header_widget = QWidget()
+        header_widget = QWidget(content_container)
         header_widget.setStyleSheet("border: none; background: transparent;")
         header_layout = QHBoxLayout(header_widget)
         header_layout.setContentsMargins(0, 0, 0, 0)
         header_layout.setSpacing(4)
 
-        btn_collapse = QPushButton("◀")
+        btn_collapse = QPushButton("◀", header_widget)
         btn_collapse.setFixedSize(22, 22)
         btn_collapse.setToolTip("Свернуть карточку в левую панель")
         btn_collapse.setStyleSheet(btn_style)
         header_layout.addWidget(btn_collapse)
 
-        btn_menu = QPushButton("⋮")
+        btn_menu = QPushButton("⋮", header_widget)
         btn_menu.setFixedSize(22, 22)
         btn_menu.setToolTip("Настройки отображения карточки")
         btn_menu.setStyleSheet(
@@ -952,7 +953,7 @@ class StructuresDisplayView(QWidget):
         )
         header_layout.addWidget(btn_menu)
 
-        btn_expand_hist = QPushButton("☐")
+        btn_expand_hist = QPushButton("☐", header_widget)
         btn_expand_hist.setFixedSize(22, 22)
         btn_expand_hist.setToolTip("Развернуть историю карточки на всю ширину")
         btn_expand_hist.setStyleSheet(
@@ -963,34 +964,34 @@ class StructuresDisplayView(QWidget):
         btn_expand_hist.setVisible(False)
         header_layout.addWidget(btn_expand_hist)
 
-        title_lbl = DraggableCardTitleLabel(title_text)
+        title_lbl = DraggableCardTitleLabel(title_text, header_widget)
         title_lbl.setStyleSheet("color: #1D6477; font-size: 12px; font-weight: bold;")
         title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header_layout.addWidget(title_lbl, stretch=1)
 
         frame_layout.addWidget(header_widget)
 
-        line = QFrame()
+        line = QFrame(content_container)
         line.setFrameShape(QFrame.Shape.HLine)
         line.setFrameShadow(QFrame.Shadow.Sunken)
         line.setStyleSheet("color: #DDDDDD; margin-bottom: 2px;")
         frame_layout.addWidget(line)
 
-        body_row = QWidget()
+        body_row = QWidget(content_container)
         body_row.setStyleSheet("border: none; background: transparent;")
         body_hbox = QHBoxLayout(body_row)
         body_hbox.setContentsMargins(0, 0, 0, 0)
         body_hbox.setSpacing(4)
         body_hbox.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
 
-        fixed_widget = QWidget()
+        fixed_widget = QWidget(body_row)
         fixed_widget.setStyleSheet("border: none; background: transparent;")
         fixed_grid = QGridLayout(fixed_widget)
         fixed_grid.setContentsMargins(0, 0, 0, 0)
         fixed_grid.setSpacing(4)
         body_hbox.addWidget(fixed_widget, 0, Qt.AlignmentFlag.AlignTop)
 
-        hist_scroll = QScrollArea()
+        hist_scroll = QScrollArea(body_row)
         hist_scroll.setWidgetResizable(False)
         hist_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         hist_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
@@ -1002,7 +1003,7 @@ class StructuresDisplayView(QWidget):
             QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0px; }
         """)
 
-        hist_widget = QWidget()
+        hist_widget = QWidget(hist_scroll)
         hist_widget.setStyleSheet("border: none; background: transparent;")
         hist_grid = QGridLayout(hist_widget)
         hist_grid.setContentsMargins(0, 0, 0, 0)
@@ -1012,7 +1013,7 @@ class StructuresDisplayView(QWidget):
         body_hbox.addWidget(hist_scroll, 1, Qt.AlignmentFlag.AlignTop)
         frame_layout.addWidget(body_row)
 
-        repeat_container = QWidget()
+        repeat_container = QWidget(content_container)
         repeat_container.setStyleSheet("border: none; background: transparent;")
         repeat_vbox = QVBoxLayout(repeat_container)
         repeat_vbox.setContentsMargins(0, 4, 0, 0)
@@ -1039,19 +1040,18 @@ class StructuresDisplayView(QWidget):
         tab_layout.setContentsMargins(3, 5, 3, 6)
         tab_layout.setSpacing(4)
 
-        btn_expand = QPushButton("▶")
+        btn_expand = QPushButton("▶", collapsed_tab)
         btn_expand.setFixedSize(26, 22)
         btn_expand.setToolTip("Развернуть карточку")
         btn_expand.setStyleSheet(btn_style)
         tab_layout.addWidget(btn_expand, alignment=Qt.AlignmentFlag.AlignHCenter)
 
-        vert_title_lbl = VerticalLabel(title_text)
+        vert_title_lbl = VerticalLabel(title_text, collapsed_tab)
         vert_title_lbl.setFixedWidth(26)
         vert_title_lbl.setToolTip("Нажмите, чтобы развернуть карточку")
         vert_title_lbl.clicked.connect(on_collapse_toggled)
         tab_layout.addWidget(vert_title_lbl, alignment=Qt.AlignmentFlag.AlignHCenter)
 
-        collapsed_tab.adjustSize()
         collapsed_tab.setFixedHeight(collapsed_tab.sizeHint().height())
 
         ui_refs = {
@@ -1690,6 +1690,7 @@ class StructuresDisplayView(QWidget):
 
     def _build_repeat_widgets(self, ui_refs: dict, card_meta: dict, card_frame: QFrame = None) -> list[dict]:
         """Создаёт многострочные текстовые поля высотой max_lines с постоянным ручным изменением высоты вниз."""
+        parent_container = ui_refs["repeat_container"]
         repeat_vbox = ui_refs["repeat_vbox"]
         repeat_vbox.setSpacing(0)
         repeat_vbox.setAlignment(Qt.AlignmentFlag.AlignTop)
@@ -1710,12 +1711,12 @@ class StructuresDisplayView(QWidget):
             exclude_set = set(item.get("exclude", []))
 
             if lbl_text:
-                lbl = QLabel(lbl_text)
+                lbl = QLabel(lbl_text, parent_container)
                 lbl.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
                 lbl.setStyleSheet("color: #1D6477; font-size: 11px; font-weight: bold; margin-top: 2px; margin-bottom: 2px;")
                 repeat_vbox.addWidget(lbl, 0, Qt.AlignmentFlag.AlignTop)
 
-            te = QPlainTextEdit()
+            te = QPlainTextEdit(parent_container)
             te.setReadOnly(True)
             te.setFont(mono_font)
             te.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
@@ -1734,7 +1735,7 @@ class StructuresDisplayView(QWidget):
             """)
             repeat_vbox.addWidget(te, 0, Qt.AlignmentFlag.AlignTop)
 
-            grip = RepeatTextResizeGrip()
+            grip = RepeatTextResizeGrip(parent_container)
             grip.setVisible(True)
             repeat_vbox.addWidget(grip, 0, Qt.AlignmentFlag.AlignTop)
 
@@ -1755,6 +1756,7 @@ class StructuresDisplayView(QWidget):
             repeat_widgets.append(rw_entry)
 
         return repeat_widgets
+
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9.2 ИЗ 17) ===
     def _build_all_views(self, active_mappings: dict, view_definitions: dict):
