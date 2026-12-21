@@ -139,14 +139,14 @@ class CardLogNameDialog(QDialog):
 class CardLogSelectionDialog(QDialog):
     """Модальное окно выбора карточек, для которых ведется запись лога."""
 
-    def __init__(self, cards_list: list[dict], is_editing_active: bool = False, parent=None):
+    def __init__(self, cards_list: list, is_editing_active: bool = False, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Выбор карточек для записи лога")
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
         self.setMinimumWidth(360)
 
-        self.selected_cards: list[dict] = []
-        self._card_checkboxes: list[tuple[QCheckBox, dict]] = []
+        self.selected_cards: list = []
+        self._card_checkboxes: list[tuple[QCheckBox, object]] = []
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
@@ -167,12 +167,12 @@ class CardLogSelectionDialog(QDialog):
         list_layout.setContentsMargins(10, 8, 10, 8)
         list_layout.setSpacing(6)
 
-        for card_ui in cards_list:
-            cb = QCheckBox(card_ui["base_label"], list_widget)
-            cb.setChecked(bool(card_ui.get("is_logging", False)) if is_editing_active else True)
+        for card in cards_list:
+            cb = QCheckBox(card.base_label, list_widget)
+            cb.setChecked(bool(card.is_logging) if is_editing_active else True)
             cb.setStyleSheet("QCheckBox { color: #000000; font-size: 12px; spacing: 8px; }")
             list_layout.addWidget(cb)
-            self._card_checkboxes.append((cb, card_ui))
+            self._card_checkboxes.append((cb, card))
 
         list_layout.addStretch()
         scroll.setWidget(list_widget)
@@ -206,5 +206,6 @@ class CardLogSelectionDialog(QDialog):
         layout.addLayout(btn_row)
 
     def _on_ok(self):
-        self.selected_cards = [card_ui for cb, card_ui in self._card_checkboxes if cb.isChecked()]
+        self.selected_cards = [card for cb, card in self._card_checkboxes if cb.isChecked()]
         self.accept()
+
