@@ -78,10 +78,7 @@ class StructuresDisplayController(QObject):
         if sent_cmd_name and sent_cmd_name in active_mappings:
             target_cmd_name = sent_cmd_name
         else:
-            patterns = self.patterns_manager._read_file(active_proto)
-            for p_name in patterns.keys():
-                if p_name == "__service_address__":
-                    continue
+            for p_name in self.patterns_manager.load_patterns_names(active_proto):
                 frame_data = self.patterns_manager.extract_pattern_data(active_proto, p_name)
                 if frame_data.get("cmd_code") == command_code and p_name in active_mappings:
                     target_cmd_name = p_name

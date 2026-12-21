@@ -1,5 +1,5 @@
 {
-  "__last_selected__": "Telesystem_debug",
+  "DefaultView": "Telesystem_debug",
   "Telesystem_debug": {
     "mappings": {
       "Get_Status": "Status_V2",

@@ -5,6 +5,7 @@ import sys
 import re
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
+
 class CmdViewManager:
     """
     Модель управления картой соответствий команд, бинарными структурами (Structures/)
@@ -12,7 +13,7 @@ class CmdViewManager:
     Хранит валидные схемы в RAM; при ошибке синтаксиса JSON возвращает None.
     """
 
-    LAST_SELECTED_KEY = "__last_selected__"
+    DEFAULT_VIEW_KEY = "DefaultView"
 
     def __init__(self):
         if getattr(sys, 'frozen', False):
@@ -167,15 +168,15 @@ class CmdViewManager:
         return available_views
 
     def load_pattern_names(self, protocol_name: str) -> list[str]:
-        """Возвращает список названий сохраненных комплексных конфигураций (без служебных ключей)."""
+        """Возвращает список названий сохраненных комплексных конфигураций (без служебного ключа)."""
         data = self._read_file(protocol_name)
         if not data:
             return []
-        return [k for k in data.keys() if not k.startswith("__")]
+        return [k for k in data.keys() if k != self.DEFAULT_VIEW_KEY]
 
     def load_pattern_config(self, protocol_name: str, name: str, force_reload: bool = False) -> dict | None:
         """Вычитывает конфигурацию маппингов по имени (возвращает None при ошибке синтаксиса JSON)."""
-        if not name or name.startswith("__"):
+        if not name or name == self.DEFAULT_VIEW_KEY:
             return {}
         data = self._read_file(protocol_name, force_reload=force_reload)
         if data is None:
@@ -184,24 +185,24 @@ class CmdViewManager:
         return val if isinstance(val, dict) else {}
 
     def get_last_selected_pattern(self, protocol_name: str) -> str:
-        """Возвращает имя последнего использованного шаблона отображения для протокола."""
+        """Возвращает имя последнего использованного шаблона отображения (DefaultView)."""
         data = self._read_file(protocol_name)
         if not isinstance(data, dict):
             return ""
-        val = data.get(self.LAST_SELECTED_KEY, "")
+        val = data.get(self.DEFAULT_VIEW_KEY, "")
         return str(val).strip() if isinstance(val, str) else ""
 
     def save_last_selected_pattern(self, protocol_name: str, pattern_name: str) -> bool:
-        """Запоминает последний использованный шаблон отображения в файле протокола."""
-        if not protocol_name or not pattern_name or pattern_name.startswith("__"):
+        """Запоминает последний использованный шаблон отображения в ключе DefaultView."""
+        if not protocol_name or not pattern_name or pattern_name == self.DEFAULT_VIEW_KEY:
             return False
         existing = self._read_file(protocol_name)
         if existing is None:
             return False
-        if existing.get(self.LAST_SELECTED_KEY) == pattern_name:
+        if existing.get(self.DEFAULT_VIEW_KEY) == pattern_name:
             return True
         data = dict(existing)
-        data[self.LAST_SELECTED_KEY] = pattern_name
+        data[self.DEFAULT_VIEW_KEY] = pattern_name
         sorted_data = self._sort_patterns_dict(data)
         if self._write_file(protocol_name, sorted_data):
             self._mappings_cache[protocol_name] = sorted_data
@@ -217,12 +218,121 @@ class CmdViewManager:
 
     def _sort_patterns_dict(self, data: dict) -> dict:
         sorted_dict = {}
-        if self.LAST_SELECTED_KEY in data and data[self.LAST_SELECTED_KEY]:
-            sorted_dict[self.LAST_SELECTED_KEY] = data[self.LAST_SELECTED_KEY]
-        pattern_keys = [k for k in data.keys() if not k.startswith("__")]
+        if self.DEFAULT_VIEW_KEY in data and data[self.DEFAULT_VIEW_KEY]:
+            sorted_dict[self.DEFAULT_VIEW_KEY] = data[self.DEFAULT_VIEW_KEY]
+        pattern_keys = [k for k in data.keys() if k != self.DEFAULT_VIEW_KEY]
         for key in sorted(pattern_keys, key=self._natural_sort_key):
             sorted_dict[key] = data[key]
         return sorted_dict
+
+    # === ФАЙЛ: app/models/managers/CmdViewManager.py (ЧАСТЬ 2 ИЗ 4) ===
+    def save_pattern(self, protocol_name: str, name: str, config: dict) -> bool:
+        if not protocol_name or not name or name == self.DEFAULT_VIEW_KEY:
+            return False
+        existing = self._read_file(protocol_name)
+        if existing is None:
+            return False
+        data = dict(existing)
+        data[name] = config
+        sorted_data = self._sort_patterns_dict(data)
+        if self._write_file(protocol_name, sorted_data):
+            self._mappings_cache[protocol_name] = sorted_data
+            return True
+        return False
+
+    def delete_patterns(self, protocol_name: str, names: list[str]) -> bool:
+        if not protocol_name or not names:
+            return False
+        existing = self._read_file(protocol_name)
+        if existing is None:
+            return False
+        data = dict(existing)
+        for name in names:
+            if name in data:
+                del data[name]
+        if data.get(self.DEFAULT_VIEW_KEY) in names:
+            del data[self.DEFAULT_VIEW_KEY]
+        sorted_data = self._sort_patterns_dict(data)
+        if self._write_file(protocol_name, sorted_data):
+            self._mappings_cache[protocol_name] = sorted_data
+            return True
+        return False
+
+    def generate_next_default_name(self, protocol_name: str) -> str:
+        names = self.load_pattern_names(protocol_name)
+        if not names:
+            return "Temp1"
+
+        max_num = 0
+        pattern = re.compile(r"^Temp(\d+)$", re.IGNORECASE)
+        for name in names:
+            match = pattern.match(name.strip())
+            if match:
+                num = int(match.group(1))
+                if num > max_num:
+                    max_num = num
+
+        return "Temp1" if max_num == 0 else f"Temp{max_num + 1}"
+
+    def _read_file(self, protocol_name: str, force_reload: bool = False) -> dict | None:
+        if not protocol_name:
+            return {}
+        if protocol_name in self._mappings_cache and not force_reload:
+            return self._mappings_cache[protocol_name]
+
+        file_path = self._get_file_path(protocol_name)
+        if not file_path.exists():
+            self._mappings_cache[protocol_name] = {}
+            return {}
+        try:
+            with open(file_path, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+                self._mappings_cache[protocol_name] = loaded
+                return loaded
+        except Exception as e:
+            self._mappings_cache.pop(protocol_name, None)
+            self._notify_json_syntax_error(file_path, e)
+            return None
+
+    def _write_file(self, protocol_name: str, data: dict) -> bool:
+        file_path = self._get_file_path(protocol_name)
+        try:
+            with open(file_path, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+            return True
+        except Exception:
+            return False
+
+    def _generate_next_name_in_dir(self, target_dir: pathlib.Path, prefix: str = "Temp") -> str:
+        if not target_dir.exists():
+            return f"{prefix}1"
+
+        max_num = 0
+        pattern = re.compile(rf"^{re.escape(prefix)}(\d+)$", re.IGNORECASE)
+        for file_path in target_dir.glob("*.json"):
+            match = pattern.match(file_path.stem.strip())
+            if match:
+                num = int(match.group(1))
+                if num > max_num:
+                    max_num = num
+
+        return f"{prefix}1" if max_num == 0 else f"{prefix}{max_num + 1}"
+
+    def generate_next_binary_struct_default_name(self) -> str:
+        return self._generate_next_name_in_dir(self.structures_dir, prefix="Struct")
+
+    def generate_next_struct_default_name(self) -> str:
+        return self._generate_next_name_in_dir(self.view_structs_dir, prefix="View")
+
+    @staticmethod
+    def _reveal_file_in_explorer(file_path: pathlib.Path):
+        import os
+        import subprocess
+        normalized_path = os.path.abspath(str(file_path))
+        if os.name == 'nt':
+            subprocess.Popen(f'explorer /select,"{normalized_path}"')
+        else:
+            subprocess.Popen(['xdg-open', os.path.dirname(normalized_path)])
 
     # === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 2 ИЗ 4) ===
     def save_pattern(self, protocol_name: str, name: str, config: dict) -> bool:

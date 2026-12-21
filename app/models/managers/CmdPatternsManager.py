@@ -1,4 +1,4 @@
-# === ФАЙЛ: app/models/CmdPatternsManager.py (ЧАСТЬ 1 ИЗ 2) ===
+# === ФАЙЛ: app/models/managers/CmdPatternsManager.py (ЧАСТЬ 1 ИЗ 2) ===
 import sys
 import json
 import pathlib
@@ -12,6 +12,9 @@ class CmdPatternsManager:
     Кеширует прочитанные шаблоны в оперативной памяти и сообщает об ошибках синтаксиса JSON.
     """
 
+    DEFAULT_PATTERN_KEY = "DefaultPattern"
+    DEFAULT_ADDRESS_KEY = "DefaultAddress"
+
     def __init__(self):
         if getattr(sys, 'frozen', False):
             base_dir = pathlib.Path(sys.executable).resolve().parent
@@ -23,6 +26,10 @@ class CmdPatternsManager:
         self._patterns_cache: dict[str, dict] = {}
         self._extracted_cache: dict[tuple[str, str], dict] = {}
         self._reported_errors: set[str] = set()
+
+    @classmethod
+    def _is_reserved_key(cls, key: str) -> bool:
+        return key in (cls.DEFAULT_ADDRESS_KEY, cls.DEFAULT_PATTERN_KEY)
 
     def invalidate_cache(self, protocol_name: str = None):
         """Сбрасывает кеш шаблонов команд в оперативной памяти и список показанных ошибок."""
@@ -93,17 +100,60 @@ class CmdPatternsManager:
         return self.config_dir / f"{protocol_name}CmdPatterns.json"
 
     def load_patterns_names(self, protocol_name: str) -> list[str]:
-        """Выбирает названия команд, игнорируя служебную секцию."""
+        """Выбирает названия команд, игнорируя служебные ключи."""
         patterns = self._read_file(protocol_name)
-        return [n for n in patterns.keys() if n != "__service_address__"]
+        return [n for n in patterns.keys() if not self._is_reserved_key(n)]
+
+    def get_default_pattern(self, protocol_name: str) -> str:
+        """Возвращает имя последнего отправленного шаблона команды (DefaultPattern)."""
+        patterns = self._read_file(protocol_name)
+        if not isinstance(patterns, dict):
+            return ""
+        val = patterns.get(self.DEFAULT_PATTERN_KEY, "")
+        return str(val).strip() if isinstance(val, str) else ""
+
+    def save_default_pattern(self, protocol_name: str, pattern_name: str) -> bool:
+        """Сохраняет имя последней отправленной команды в ключ DefaultPattern."""
+        if not protocol_name or not pattern_name or self._is_reserved_key(pattern_name):
+            return False
+
+        patterns = dict(self._read_file(protocol_name))
+        if pattern_name not in patterns:
+            return False
+        if patterns.get(self.DEFAULT_PATTERN_KEY) == pattern_name:
+            return True
+
+        patterns[self.DEFAULT_PATTERN_KEY] = pattern_name
+        sorted_patterns = self._sort_patterns_dict(patterns)
+        file_path = self._get_file_path(protocol_name)
+        try:
+            with open(file_path, "w", encoding="utf-8") as f:
+                json.dump(sorted_patterns, f, ensure_ascii=False, indent=2)
+            self._patterns_cache[protocol_name] = sorted_patterns
+            return True
+        except Exception as e:
+            print(f"[CmdPatternsManager] Ошибка сохранения DefaultPattern: {e}")
+            return False
+
+    @staticmethod
+    def _build_address_block(protocol_name: str, dst_hex: str, src_hex: str) -> dict:
+        if protocol_name == "Gels":
+            return {
+                "devAddr": dst_hex.upper(),
+                "modAddr": src_hex.upper()
+            }
+        return {
+            "destAddr": dst_hex.upper(),
+            "srcAddr": src_hex.upper()
+        }
 
     def load_service_addresses(self, protocol_name: str) -> dict:
         """
-        Вычитывает сервисные адреса из секции '__service_address__'.
+        Вычитывает адреса по умолчанию из секции 'DefaultAddress'.
         Для Gels используются теги 'devAddr' и 'modAddr', для остальных — 'destAddr' и 'srcAddr'.
         """
         patterns = self._read_file(protocol_name)
-        service_data = patterns.get("__service_address__", {})
+        service_data = patterns.get(self.DEFAULT_ADDRESS_KEY, {})
 
         if protocol_name == "Gels":
             if service_data:
@@ -124,36 +174,23 @@ class CmdPatternsManager:
         self, protocol_name: str, dst_hex: str, src_hex: str
     ):
         """
-        Сохраняет сервисные адреса в начало JSON-файла под протокольно-зависимыми ключами.
+        Сохраняет адреса по умолчанию в начало JSON-файла в ключ 'DefaultAddress'.
         """
         if not protocol_name:
             return
 
         file_path = self._get_file_path(protocol_name)
         patterns = dict(self._read_file(protocol_name))
-
-        if protocol_name == "Gels":
-            service_block = {
-                "devAddr": dst_hex.upper(),
-                "modAddr": src_hex.upper()
-            }
-        else:
-            service_block = {
-                "destAddr": dst_hex.upper(),
-                "srcAddr": src_hex.upper()
-            }
-
-        ordered = {"__service_address__": service_block}
-        for k, v in patterns.items():
-            if k != "__service_address__":
-                ordered[k] = v
+        patterns[self.DEFAULT_ADDRESS_KEY] = self._build_address_block(protocol_name, dst_hex, src_hex)
+        ordered = self._sort_patterns_dict(patterns)
 
         try:
             with open(file_path, "w", encoding="utf-8") as f:
                 json.dump(ordered, f, ensure_ascii=False, indent=2)
             self._patterns_cache[protocol_name] = ordered
         except Exception as e:
-            print(f"[CmdPatternsManager] Ошибка сохранения адресов: {e}")
+            print(f"[CmdPatternsManager] Ошибка сохранения DefaultAddress: {e}")
+
 # === ФАЙЛ: app/models/managers/CmdPatternsManager.py (ЧАСТЬ 2 ИЗ 2 — КОНЕЦ ФАЙЛА) ===
     def extract_pattern_data(
         self, protocol_name: str, pattern_name: str
@@ -163,14 +200,15 @@ class CmdPatternsManager:
             return self._extracted_cache[cache_key]
 
         patterns = self._read_file(protocol_name)
-        hex_string = patterns.get(pattern_name, "").replace(" ", "")
+        raw_val = patterns.get(pattern_name, "")
+        hex_string = raw_val.replace(" ", "") if isinstance(raw_val, str) else ""
 
         result = {
             "dst_addr": 0x00, "src_addr": 0x00,
             "cmd_code": 0x00, "payload_bytes": b""
         }
 
-        if not hex_string or pattern_name == "__service_address__":
+        if not hex_string or self._is_reserved_key(pattern_name):
             self._extracted_cache[cache_key] = result
             return result
 
@@ -211,14 +249,18 @@ class CmdPatternsManager:
 
     def _sort_patterns_dict(self, patterns: dict) -> dict:
         """
-        Возвращает новый словарь, где служебный блок '__service_address__' идет первым,
-        а остальные команды отсортированы по алфавиту.
+        Возвращает новый словарь, где служебные блоки 'DefaultAddress' и 'DefaultPattern'
+        идут первыми, а остальные команды отсортированы по алфавиту.
         """
         sorted_dict = {}
-        if "__service_address__" in patterns:
-            sorted_dict["__service_address__"] = patterns["__service_address__"]
+        if self.DEFAULT_ADDRESS_KEY in patterns:
+            sorted_dict[self.DEFAULT_ADDRESS_KEY] = patterns[self.DEFAULT_ADDRESS_KEY]
 
-        command_keys = [k for k in patterns.keys() if k != "__service_address__"]
+        default_val = patterns.get(self.DEFAULT_PATTERN_KEY)
+        if default_val and default_val in patterns and not self._is_reserved_key(default_val):
+            sorted_dict[self.DEFAULT_PATTERN_KEY] = default_val
+
+        command_keys = [k for k in patterns.keys() if not self._is_reserved_key(k)]
         for key in sorted(command_keys, key=self._natural_sort_key):
             sorted_dict[key] = patterns[key]
 
@@ -227,8 +269,18 @@ class CmdPatternsManager:
     def save_pattern(
         self, protocol_name: str, pattern_name: str, raw_packet: bytes
     ) -> bool:
+        if not protocol_name or not pattern_name or self._is_reserved_key(pattern_name):
+            return False
+
         file_path = self._get_file_path(protocol_name)
         patterns = dict(self._read_file(protocol_name))
+
+        # Перезаписываем DefaultAddress адресами из создаваемого шаблона команды
+        if len(raw_packet) >= 2:
+            dst_hex = f"{raw_packet[0]:02X}"
+            src_hex = f"{raw_packet[1]:02X}"
+            patterns[self.DEFAULT_ADDRESS_KEY] = self._build_address_block(protocol_name, dst_hex, src_hex)
+
         patterns[pattern_name] = raw_packet.hex(" ").upper()
         sorted_patterns = self._sort_patterns_dict(patterns)
 
@@ -254,6 +306,8 @@ class CmdPatternsManager:
             if name in patterns:
                 del patterns[name]
                 self._extracted_cache.pop((protocol_name, name), None)
+        if patterns.get(self.DEFAULT_PATTERN_KEY) in patterns_to_delete:
+            del patterns[self.DEFAULT_PATTERN_KEY]
         sorted_patterns = self._sort_patterns_dict(patterns)
 
         try:

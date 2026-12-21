@@ -57,6 +57,7 @@ class SendCmdController(QObject):
             self.view.pattern_selected.disconnect(self.handle_pattern_selection)
         except TypeError:
             pass
+
 # === ФАЙЛ: app/controllers/SendCmdController.py (ЧАСТЬ 2 ИЗ 3) ===
     def configure_for_protocol(self, protocol_name: str):
         self.active_protocol = protocol_name
@@ -74,6 +75,10 @@ class SendCmdController(QObject):
         self.view.populate_patterns(pattern_names)
 
         if pattern_names:
+            default_pattern = self.patterns_manager.get_default_pattern(protocol_name)
+            if default_pattern and default_pattern in pattern_names:
+                self.view.pattern_combobox.setCurrentText(default_pattern)
+
             self.view.set_radio_layout_visible(True)
             self.view.radio_saved.setChecked(True)
             self.is_saved_mode_active = True
@@ -82,6 +87,7 @@ class SendCmdController(QObject):
             self.view.blockSignals(False)
             self._connect_view_signals()
 
+            # На вкладке "Сохраненная" подставляем адреса из выбранного шаблона команды
             self.handle_pattern_selection(self.view.pattern_combobox.currentText())
         else:
             self.view.set_radio_layout_visible(False)
@@ -116,8 +122,11 @@ class SendCmdController(QObject):
         self.view.set_view_mode(is_saved_mode)
 
         if is_saved_mode:
+            # На вкладке "Сохраненная" показываем адреса из выбранного шаблона команды
             self.handle_pattern_selection(self.view.pattern_combobox.currentText())
         else:
+            # На вкладке "Новая" подставляем адреса из DefaultAddress
+            self.loaded_service_addrs = self.patterns_manager.load_service_addresses(self.active_protocol)
             self._disconnect_view_signals()
             self.view.blockSignals(True)
             self.view.set_addresses_values(self.loaded_service_addrs["dst"], self.loaded_service_addrs["src"])
@@ -128,6 +137,7 @@ class SendCmdController(QObject):
             self.current_payload_hex = ""
             self.current_payload_bytes = b""
             self.view.update_payload_status(0)
+
 # === ФАЙЛ: app/controllers/SendCmdController.py (ЧАСТЬ 3 ИЗ 3 — КОНЕЦ ФАЙЛА) ===
     def handle_pattern_selection(self, pattern_name: str):
         if not pattern_name:
@@ -188,7 +198,11 @@ class SendCmdController(QObject):
             self.view.show_error("Ошибка формата", "Адреса должны быть в HEX формате.")
             return
 
-        if not self.is_saved_mode_active:
+        if self.is_saved_mode_active:
+            selected_pattern = self.view.pattern_combobox.currentText().strip()
+            if selected_pattern:
+                self.patterns_manager.save_default_pattern(self.active_protocol, selected_pattern)
+        else:
             cmd_str = self.view.get_cmd_value()
             if not cmd_str:
                 self.view.show_error("Предупреждение", "Введите код команды.")
@@ -209,6 +223,7 @@ class SendCmdController(QObject):
 
     def sync_patterns_after_save(self, protocol_name: str, saved_pattern_name: str = ""):
         self.active_protocol = protocol_name
+        self.loaded_service_addrs = self.patterns_manager.load_service_addresses(protocol_name)
         pattern_names = self.patterns_manager.load_patterns_names(protocol_name)
 
         self._disconnect_view_signals()
