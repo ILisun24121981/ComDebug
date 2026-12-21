@@ -1,10 +1,11 @@
-# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 1 ИЗ 6) ===
+# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 1 ИЗ 3) ===
 import struct
 from typing import Optional
 from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, QTimer, Qt
 from app.models.managers.ConfigManager import ConfigManager
 from app.models.managers.CmdPatternsManager import CmdPatternsManager
 from app.models.managers.LogManager import LogManager
+from app.models.protocols.IProtocol import IProtocol
 from app.models.protocols.IdsProtocol import IdsProtocol
 from app.models.protocols.GelsProtocol import GelsProtocol
 from app.models.protocols.ApsProtocol import ApsProtocol
@@ -19,11 +20,19 @@ from app.controllers.PortLoggerController import PortLoggerController
 from app.controllers.SendCmdController import SendCmdController
 from app.controllers.SaveCmdPatternController import SaveCmdPatternController
 from app.controllers.SetCmdDataViewController import SetCmdDataViewController
+from app.controllers.SetAutoPatternsController import SetAutoPatternsController
 
 
 class ApplicationController(QObject):
     """Корневой оркестратор приложения (Root MVC Controller)."""
     data_parsed_signal = pyqtSignal(dict)
+
+    _PROTOCOL_CLASSES: dict[str, type[IProtocol]] = {
+        "Gels": GelsProtocol,
+        "Aps": ApsProtocol,
+        "Uni": UniProtocol,
+        "IDS": IdsProtocol,
+    }
 
     def __init__(self, config_manager: ConfigManager, main_window: MainWindow):
         super().__init__()
@@ -62,16 +71,12 @@ class ApplicationController(QObject):
         self.send_cmd_controller.on_command_ready_to_dispatch = (
             self.handle_manual_command_dispatch
         )
-
         self.send_cmd_controller.save_pattern_requested.connect(
             self.process_pattern_save_request
         )
 
         self.ids_panel_controller: Optional[IdsPanelController] = None
-        self.ids_protocol_instance: Optional[IdsProtocol] = None
-        self.gels_protocol_instance: Optional[GelsProtocol] = None
-        self.aps_protocol_instance: Optional[ApsProtocol] = None
-        self.uni_protocol_instance: Optional[UniProtocol] = None
+        self.active_protocol_instance: Optional[IProtocol] = None
 
         self.auto_polling_model = AutoPollingModel()
         self.auto_polling_controller = AutoPollingController(
@@ -80,7 +85,6 @@ class ApplicationController(QObject):
             main_controller=self
         )
 
-        from app.controllers.SetAutoPatternsController import SetAutoPatternsController
         self.set_auto_patterns_controller = SetAutoPatternsController(
             view=self.main_window.auto_patterns_view,
             auto_polling_controller=self.auto_polling_controller
@@ -107,163 +111,126 @@ class ApplicationController(QObject):
 
         self.main_window.root_controller = self
 
-# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 2 ИЗ 6) ===
-    def handle_session_start(self, protocol_name: str):
-        self.rx_buffer.clear()
-        self.is_transaction_active = False
-        self.current_transaction_id = 0
-        self._auto_polling_expected_addrs = None
-        self._manual_override_active = False
-        self.patterns_manager.invalidate_cache(protocol_name)
-        self.set_cmd_data_view_controller.cmd_view_manager.invalidate_cache()
-        self.port_logger_controller.write_log(
-            "sys", f"--- Канал связи открыт [{protocol_name}] ---"
-        )
-        self.send_cmd_controller.configure_for_protocol(protocol_name)
-        self.set_auto_patterns_controller.configure_for_protocol(protocol_name)
-        self.set_cmd_data_view_controller.configure_for_protocol(protocol_name)
-
+    def _create_protocol_instance(self, protocol_name: str) -> Optional[IProtocol]:
+        """Создаёт и настраивает экземпляр протокола по его имени."""
         port_cfg = self.config_manager.get_port_settings(protocol_name)
         baud_rate = port_cfg.get("baud_rate", 9600)
         max_pkt_size = port_cfg.get("max_packet_size", 2048)
 
         if protocol_name == "IDS":
             ids_map = self.config_manager.load_ids_identifiers()
-            self.main_window.show_ids_interface(ids_map)
+            instance: IProtocol = IdsProtocol(ids_map)
+        else:
+            proto_cls = self._PROTOCOL_CLASSES.get(protocol_name)
+            if proto_cls is None:
+                return None
+            instance = proto_cls()
+
+        instance.configure_stream(baud_rate=baud_rate, max_packet_size=max_pkt_size)
+        return instance
+
+    def _build_protocol_packet(
+        self, protocol_name: str, dst_addr: int, src_addr: int, command_code: int, payload: bytes
+    ) -> bytes:
+        """Упаковывает пакет через активный или временный экземпляр протокола."""
+        inst = self.active_protocol_instance
+        if inst is None:
+            proto_cls = self._PROTOCOL_CLASSES.get(protocol_name)
+            inst = proto_cls() if proto_cls is not None else None
+
+        if inst is not None:
+            return inst.pack_message(dst_addr, src_addr, command_code, payload)
+        return struct.pack("BB", dst_addr, src_addr) + payload
+    # === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 2 ИЗ 3) ===
+    def handle_session_start(self, protocol_name: str):
+        self.rx_buffer.clear()
+        self.is_transaction_active = False
+        self.current_transaction_id = 0
+        self._auto_polling_expected_addrs = None
+        self._manual_override_active = False
+
+        self.patterns_manager.invalidate_cache(protocol_name)
+        self.set_cmd_data_view_controller.cmd_view_manager.invalidate_cache()
+        self.port_logger_controller.write_log(
+            "sys", f"--- Канал связи открыт [{protocol_name}] ---"
+        )
+
+        self.send_cmd_controller.configure_for_protocol(protocol_name)
+        self.set_auto_patterns_controller.configure_for_protocol(protocol_name)
+        self.set_cmd_data_view_controller.configure_for_protocol(protocol_name)
+
+        self.active_protocol_instance = self._create_protocol_instance(protocol_name)
+
+        if protocol_name == "IDS" and isinstance(self.active_protocol_instance, IdsProtocol):
+            self.main_window.show_ids_interface(self.active_protocol_instance.identifiers_map)
             try:
                 self.data_parsed_signal.disconnect()
             except TypeError:
                 pass
-            self.ids_protocol_instance = IdsProtocol(ids_map)
-            self.ids_protocol_instance.configure_stream(
-                baud_rate=baud_rate,
-                max_packet_size=max_pkt_size
-            )
             self.ids_panel_controller = IdsPanelController(view=self.main_window.ids_panel_view)
             self.data_parsed_signal.connect(self.ids_panel_controller.update_telemetry_data)
             self.ids_panel_controller.send_request_signal.connect(self.execute_ids_data_query)
             self.ids_panel_controller.save_pattern_requested_signal.connect(self.process_ids_panel_pattern_save)
-        elif protocol_name == "Gels":
-            self.gels_protocol_instance = GelsProtocol()
-            self.gels_protocol_instance.configure_stream(
-                baud_rate=baud_rate,
-                max_packet_size=max_pkt_size
-            )
-        elif protocol_name == "Aps":
-            self.aps_protocol_instance = ApsProtocol()
-            self.aps_protocol_instance.configure_stream(
-                baud_rate=baud_rate,
-                max_packet_size=max_pkt_size
-            )
-        elif protocol_name == "Uni":
-            self.uni_protocol_instance = UniProtocol()
-            self.uni_protocol_instance.configure_stream(
-                baud_rate=baud_rate,
-                max_packet_size=max_pkt_size
-            )
+
+    def _cleanup_session_resources(self):
+        """Останавливает автоопрос, таймеры и сбрасывает состояние сессии."""
+        self.auto_polling_controller.handle_stop_execution()
+        self.global_timeout_timer.stop()
+
+        self.main_window.send_cmd_view.set_addresses_container_visible(False)
+        self.main_window.send_cmd_view.set_radio_layout_visible(False)
+
+        try:
+            self.data_parsed_signal.disconnect()
+        except TypeError:
+            pass
+
+        if self.ids_panel_controller:
+            try:
+                self.ids_panel_controller.send_request_signal.disconnect(
+                    self.execute_ids_data_query
+                )
+            except TypeError:
+                pass
+            try:
+                self.ids_panel_controller.save_pattern_requested_signal.disconnect(
+                    self.process_ids_panel_pattern_save
+                )
+            except TypeError:
+                pass
+
+            if self.ids_panel_controller.view:
+                try:
+                    self.ids_panel_controller.view.query_requested.disconnect()
+                    self.ids_panel_controller.view.save_pattern_requested.disconnect()
+                    self.ids_panel_controller.view.param_toggled.disconnect()
+                except TypeError:
+                    pass
+
+        self.ids_panel_controller = None
+        self.active_protocol_instance = None
+        self.rx_buffer.clear()
+        self.is_transaction_active = False
+        self._auto_polling_expected_addrs = None
+        self._manual_override_active = False
+
+        self.main_window.show_default_left_interface()
 
     def handle_session_stop(self):
         """Вызывается при штатном закрытии физического COM-порта пользователем."""
-        self.auto_polling_controller.handle_stop_execution()
-        self.global_timeout_timer.stop()
-
-        self.main_window.send_cmd_view.set_addresses_container_visible(False)
-        self.main_window.send_cmd_view.set_radio_layout_visible(False)
-
-        try:
-            self.data_parsed_signal.disconnect()
-        except TypeError:
-            pass
-
-        if self.ids_panel_controller:
-            try:
-                self.ids_panel_controller.send_request_signal.disconnect(
-                    self.execute_ids_data_query
-                )
-            except TypeError:
-                pass
-            try:
-                self.ids_panel_controller.save_pattern_requested_signal.disconnect(
-                    self.process_ids_panel_pattern_save
-                )
-            except TypeError:
-                pass
-
-            if self.ids_panel_controller.view:
-                try:
-                    self.ids_panel_controller.view.query_requested.disconnect()
-                    self.ids_panel_controller.view.save_pattern_requested.disconnect()
-                    self.ids_panel_controller.view.param_toggled.disconnect()
-                except TypeError:
-                    pass
-
-        self.ids_panel_controller = None
-        self.ids_protocol_instance = None
-        self.gels_protocol_instance = None
-        self.aps_protocol_instance = None
-        self.uni_protocol_instance = None
-        self.rx_buffer.clear()
-        self.is_transaction_active = False
-        self._auto_polling_expected_addrs = None
-        self._manual_override_active = False
-
-        self.main_window.show_default_left_interface()
+        self._cleanup_session_resources()
         self.port_logger_controller.write_log(
             "sys", "--- Физический канал связи закрыт пользователем ---"
         )
-# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 3 ИЗ 6) ===
+
     @pyqtSlot(str)
     def handle_hardware_connection_error(self, reason_text: str):
         """Вызывается автоматически при критическом сбое порта (выдергивании USB)."""
-        self.auto_polling_controller.handle_stop_execution()
-        self.global_timeout_timer.stop()
-
         self.port_logger_controller.write_log(
             "err", f"КРИТИЧЕСКИЙ СБОЙ СВЯЗИ: {reason_text}".upper()
         )
-
         self.com_port_controller.view.set_connected_state(False)
-        self.main_window.send_cmd_view.set_addresses_container_visible(False)
-        self.main_window.send_cmd_view.set_radio_layout_visible(False)
-
-        try:
-            self.data_parsed_signal.disconnect()
-        except TypeError:
-            pass
-
-        if self.ids_panel_controller:
-            try:
-                self.ids_panel_controller.send_request_signal.disconnect(
-                    self.execute_ids_data_query
-                )
-            except TypeError:
-                pass
-            try:
-                self.ids_panel_controller.save_pattern_requested_signal.disconnect(
-                    self.process_ids_panel_pattern_save
-                )
-            except TypeError:
-                pass
-
-            if self.ids_panel_controller.view:
-                try:
-                    self.ids_panel_controller.view.query_requested.disconnect()
-                    self.ids_panel_controller.view.save_pattern_requested.disconnect()
-                    self.ids_panel_controller.view.param_toggled.disconnect()
-                except TypeError:
-                    pass
-
-        self.ids_panel_controller = None
-        self.ids_protocol_instance = None
-        self.gels_protocol_instance = None
-        self.aps_protocol_instance = None
-        self.uni_protocol_instance = None
-        self.rx_buffer.clear()
-        self.is_transaction_active = False
-        self._auto_polling_expected_addrs = None
-        self._manual_override_active = False
-
-        self.main_window.show_default_left_interface()
+        self._cleanup_session_resources()
         self.com_port_controller.model.close_port()
 
     def _start_global_timeout_timer(self):
@@ -286,7 +253,7 @@ class ApplicationController(QObject):
                 self._finish_manual_command_override()
             elif self.auto_polling_controller.is_running:
                 self.auto_polling_controller.schedule_next_step()
-# === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 4 ИЗ 6) ===
+
     def _get_current_dispatched_command_meta(self, active_proto: str) -> tuple[str, int]:
         """Возвращает (имя_шаблона_команды, код_команды) последнего отправленного запроса."""
         if self.auto_polling_controller.is_running and not self._manual_override_active:
@@ -307,128 +274,50 @@ class ApplicationController(QObject):
         if not raw_bytes:
             return
         active_proto = self.com_port_controller.active_protocol_name
-        if active_proto not in ["IDS", "Gels", "Aps", "Uni"]:
+        if self.active_protocol_instance is None:
             self.port_logger_controller.write_log("in", raw_bytes.hex(" ").upper())
             return
+
         self.rx_buffer.extend(raw_bytes)
 
-        if active_proto == "IDS" and self.ids_protocol_instance:
-            while True:
-                frame = self.ids_protocol_instance.parse_stream(self.rx_buffer)
-                if frame is None:
-                    break
-                raw_packet = frame.get("raw_packet", b"")
-                if raw_packet:
-                    direction = "in" if frame.get("is_valid", False) else "err"
-                    self.port_logger_controller.write_log(direction, raw_packet.hex(" ").upper())
-                if not frame.get("is_valid", False):
-                    continue
-                self.is_transaction_active = False
-                self.global_timeout_timer.stop()
-                payload_bytes = frame.get("payload", b"")
-                parsed_data = self.ids_protocol_instance.parse_dynamic_payload(payload_bytes)
+        while True:
+            frame = self.active_protocol_instance.parse_stream(self.rx_buffer)
+            if frame is None:
+                break
+
+            raw_packet = frame.get("raw_packet", b"")
+            if raw_packet:
+                direction = "in" if frame.get("is_valid", False) else "err"
+                self.port_logger_controller.write_log(direction, raw_packet.hex(" ").upper())
+
+            if not frame.get("is_valid", False):
+                continue
+
+            self.is_transaction_active = False
+            self.global_timeout_timer.stop()
+            payload_bytes = frame.get("payload", b"")
+
+            if active_proto == "IDS" and isinstance(self.active_protocol_instance, IdsProtocol):
+                parsed_data = self.active_protocol_instance.parse_dynamic_payload(payload_bytes)
                 if parsed_data:
                     self.data_parsed_signal.emit(parsed_data)
-                if self._manual_override_active:
-                    self._finish_manual_command_override()
-                elif self.auto_polling_controller.is_running:
-                    self.auto_polling_controller.schedule_next_step()
+            else:
+                sent_cmd_name, sent_cmd = self._get_current_dispatched_command_meta(active_proto)
+                try:
+                    self._dispatch_payload_to_structures_display(
+                        active_proto=active_proto,
+                        sent_cmd=sent_cmd,
+                        payload_bytes=payload_bytes,
+                        sent_cmd_name=sent_cmd_name
+                    )
+                except Exception as e:
+                    self.port_logger_controller.write_log("err", f"Ошибка отображения данных: {e}")
 
-        elif active_proto == "Gels" and self.gels_protocol_instance:
-            while True:
-                frame = self.gels_protocol_instance.parse_stream(self.rx_buffer)
-                if frame is None:
-                    break
-                raw_packet = frame.get("raw_packet", b"")
-                if raw_packet:
-                    direction = "in" if frame.get("is_valid", False) else "err"
-                    self.port_logger_controller.write_log(direction, raw_packet.hex(" ").upper())
-                if frame.get("is_valid", False):
-                    self.is_transaction_active = False
-                    self.global_timeout_timer.stop()
-                    sent_cmd_name, sent_cmd = self._get_current_dispatched_command_meta(active_proto)
-                    try:
-                        self._dispatch_payload_to_structures_display(
-                            active_proto=active_proto,
-                            sent_cmd=sent_cmd,
-                            payload_bytes=frame.get("payload", b""),
-                            sent_cmd_name=sent_cmd_name
-                        )
-                    except Exception as e:
-                        self.port_logger_controller.write_log("err", f"Ошибка отображения данных: {e}")
-
-                    if self._manual_override_active:
-                        self._finish_manual_command_override()
-                    elif self.auto_polling_controller.is_running:
-                        self.auto_polling_controller.schedule_next_step()
-
-        elif active_proto == "Aps" and self.aps_protocol_instance:
-            while True:
-                frame = self.aps_protocol_instance.parse_stream(self.rx_buffer)
-                if frame is None:
-                    break
-                raw_packet = frame.get("raw_packet", b"")
-                if raw_packet:
-                    direction = "in" if frame.get("is_valid", False) else "err"
-                    self.port_logger_controller.write_log(direction, raw_packet.hex(" ").upper())
-                if frame.get("is_valid", False):
-                    self.is_transaction_active = False
-                    self.global_timeout_timer.stop()
-                    sent_cmd_name, sent_cmd = self._get_current_dispatched_command_meta(active_proto)
-                    try:
-                        self._dispatch_payload_to_structures_display(
-                            active_proto=active_proto,
-                            sent_cmd=sent_cmd,
-                            payload_bytes=frame.get("payload", b""),
-                            sent_cmd_name=sent_cmd_name
-                        )
-                    except Exception as e:
-                        self.port_logger_controller.write_log("err", f"Ошибка отображения данных: {e}")
-
-                    if self._manual_override_active:
-                        self._finish_manual_command_override()
-                    elif self.auto_polling_controller.is_running:
-                        self.auto_polling_controller.schedule_next_step()
-
-        elif active_proto == "Uni" and self.uni_protocol_instance:
-            while True:
-                frame = self.uni_protocol_instance.parse_stream(self.rx_buffer)
-                if frame is None:
-                    break
-                raw_packet = frame.get("raw_packet", b"")
-                if raw_packet:
-                    direction = "in" if frame.get("is_valid", False) else "err"
-                    self.port_logger_controller.write_log(direction, raw_packet.hex(" ").upper())
-                if frame.get("is_valid", False):
-                    self.is_transaction_active = False
-                    self.global_timeout_timer.stop()
-                    sent_cmd_name, sent_cmd = self._get_current_dispatched_command_meta(active_proto)
-                    try:
-                        self._dispatch_payload_to_structures_display(
-                            active_proto=active_proto,
-                            sent_cmd=sent_cmd,
-                            payload_bytes=frame.get("payload", b""),
-                            sent_cmd_name=sent_cmd_name
-                        )
-                    except Exception as e:
-                        self.port_logger_controller.write_log("err", f"Ошибка отображения данных: {e}")
-
-                    if self._manual_override_active:
-                        self._finish_manual_command_override()
-                    elif self.auto_polling_controller.is_running:
-                        self.auto_polling_controller.schedule_next_step()
-    # === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 5 ИЗ 6) ===
-    def _get_active_protocol_instance(self, proto_name: str):
-        if proto_name == "Gels":
-            return self.gels_protocol_instance
-        if proto_name == "Aps":
-            return self.aps_protocol_instance
-        if proto_name == "Uni":
-            return self.uni_protocol_instance
-        if proto_name == "IDS":
-            return self.ids_protocol_instance
-        return None
-
+            if self._manual_override_active:
+                self._finish_manual_command_override()
+            elif self.auto_polling_controller.is_running:
+                self.auto_polling_controller.schedule_next_step()
+    # === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 3 ИЗ 3 — КОНЕЦ ФАЙЛА) ===
     @staticmethod
     def _compute_expected_response_addrs(proto_name: str, sent_packet: bytes) -> Optional[tuple[int, int]]:
         if len(sent_packet) < 2:
@@ -438,10 +327,9 @@ class ApplicationController(QObject):
             return (addr0, addr1)
         return (addr1, addr0)
 
-    def _apply_expected_addrs_to_protocol(self, proto_name: str, expected_addrs: Optional[tuple[int, int]]):
-        inst = self._get_active_protocol_instance(proto_name)
-        if inst is not None:
-            inst.set_expected_addrs(expected_addrs)
+    def _apply_expected_addrs(self, expected_addrs: Optional[tuple[int, int]]):
+        if self.active_protocol_instance is not None:
+            self.active_protocol_instance.set_expected_addrs(expected_addrs)
 
     def on_auto_polling_started(self, execution_queue: list[dict]):
         """Сбрасывает состояние перехвата при старте автоопроса (адреса ставятся перед каждым шагом)."""
@@ -452,13 +340,12 @@ class ApplicationController(QObject):
         """Сбрасывает зафиксированные адреса автоопроса при его остановке."""
         self._auto_polling_expected_addrs = None
         self._manual_override_active = False
-        proto_name = self.com_port_controller.active_protocol_name
-        self._apply_expected_addrs_to_protocol(proto_name, None)
+        self._apply_expected_addrs(None)
 
     def _begin_manual_command_override(self, proto_name: str, sent_packet: bytes):
         """Ставит автоопрос на паузу и временно меняет ожидаемые адреса под ручную команду."""
         expected = self._compute_expected_response_addrs(proto_name, sent_packet)
-        self._apply_expected_addrs_to_protocol(proto_name, expected)
+        self._apply_expected_addrs(expected)
         if self.auto_polling_controller.is_running:
             self._manual_override_active = True
             self.auto_polling_controller.set_paused_for_manual(True)
@@ -468,9 +355,8 @@ class ApplicationController(QObject):
     def _finish_manual_command_override(self):
         """Восстанавливает адреса автоопроса и возобновляет цикл после ответа/таймаута ручной команды."""
         self._manual_override_active = False
-        proto_name = self.com_port_controller.active_protocol_name
         if self.auto_polling_controller.is_running:
-            self._apply_expected_addrs_to_protocol(proto_name, self._auto_polling_expected_addrs)
+            self._apply_expected_addrs(self._auto_polling_expected_addrs)
             self.auto_polling_controller.set_paused_for_manual(False)
 
     def handle_manual_command_dispatch(self, dst_addr: int, src_addr: int, command_code: int, payload: bytes):
@@ -483,16 +369,7 @@ class ApplicationController(QObject):
             self.global_timeout_timer.stop()
 
         proto = self.com_port_controller.active_protocol_name
-        if proto == "IDS" and self.ids_protocol_instance:
-            full_packet = self.ids_protocol_instance.pack_message(dst_addr, src_addr, command_code, payload)
-        elif proto == "Gels" and self.gels_protocol_instance:
-            full_packet = self.gels_protocol_instance.pack_message(dst_addr, src_addr, command_code, payload)
-        elif proto == "Aps" and self.aps_protocol_instance:
-            full_packet = self.aps_protocol_instance.pack_message(dst_addr, src_addr, command_code, payload)
-        elif proto == "Uni" and self.uni_protocol_instance:
-            full_packet = self.uni_protocol_instance.pack_message(dst_addr, src_addr, command_code, payload)
-        else:
-            full_packet = struct.pack("BB", dst_addr, src_addr) + payload
+        full_packet = self._build_protocol_packet(proto, dst_addr, src_addr, command_code, payload)
 
         self._begin_manual_command_override(proto, full_packet)
 
@@ -513,25 +390,9 @@ class ApplicationController(QObject):
             dst_addr, src_addr = int(addrs["dst"], 16), int(addrs["src"], 16)
         except ValueError:
             dst_addr, src_addr = 0x29, 0x00
+
         proto = self.com_port_controller.active_protocol_name
-        if proto == "IDS" and self.ids_protocol_instance:
-            full_packet = self.ids_protocol_instance.pack_message(dst_addr, src_addr, command_code, payload)
-        elif proto == "Gels" and self.gels_protocol_instance:
-            full_packet = self.gels_protocol_instance.pack_message(dst_addr, src_addr, command_code, payload)
-        elif proto == "Aps":
-            if self.aps_protocol_instance:
-                full_packet = self.aps_protocol_instance.pack_message(dst_addr, src_addr, command_code, payload)
-            else:
-                tmp_aps = ApsProtocol()
-                full_packet = tmp_aps.pack_message(dst_addr, src_addr, command_code, payload)
-        elif proto == "Uni":
-            if self.uni_protocol_instance:
-                full_packet = self.uni_protocol_instance.pack_message(dst_addr, src_addr, command_code, payload)
-            else:
-                tmp_uni = UniProtocol()
-                full_packet = tmp_uni.pack_message(dst_addr, src_addr, command_code, payload)
-        else:
-            full_packet = struct.pack("BB", dst_addr, src_addr) + payload
+        full_packet = self._build_protocol_packet(proto, dst_addr, src_addr, command_code, payload)
 
         packet_hex_string = full_packet.hex(" ").upper()
         save_view = SaveCmdPatternView(formatted_packet_hex=packet_hex_string, parent=self.main_window)
@@ -544,9 +405,9 @@ class ApplicationController(QObject):
         if save_controller.execute_save(proto, full_packet):
             saved_name = save_view.get_pattern_name()
             self.send_cmd_controller.sync_patterns_after_save(proto, saved_name)
-    # === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 6 ИЗ 6 — КОНЕЦ ФАЙЛА) ===
+
     def process_ids_panel_pattern_save(self, selected_ids: list):
-        if not self.ids_protocol_instance:
+        if not isinstance(self.active_protocol_instance, IdsProtocol):
             return
         addrs = self.main_window.send_cmd_view.get_addresses_values()
         try:
@@ -556,7 +417,7 @@ class ApplicationController(QObject):
         payload = bytearray([len(selected_ids)])
         for param_id in selected_ids:
             payload.append(param_id)
-        full_packet = self.ids_protocol_instance.pack_message(dst_addr, src_addr, 0x11, bytes(payload))
+        full_packet = self.active_protocol_instance.pack_message(dst_addr, src_addr, 0x11, bytes(payload))
         save_view = SaveCmdPatternView(formatted_packet_hex=full_packet.hex(" ").upper(), parent=self.main_window)
         proto = self.com_port_controller.active_protocol_name
 
@@ -570,7 +431,7 @@ class ApplicationController(QObject):
             self.send_cmd_controller.sync_patterns_after_save(proto, saved_name)
 
     def execute_ids_data_query(self, selected_ids: list):
-        if not self.com_port_controller.model.is_connected() or not self.ids_protocol_instance:
+        if not self.com_port_controller.model.is_connected() or not isinstance(self.active_protocol_instance, IdsProtocol):
             self.main_window.com_port_view.show_error("Ошибка", "Порт закрыт.")
             return
         if not selected_ids:
@@ -583,7 +444,7 @@ class ApplicationController(QObject):
         payload = bytearray([len(selected_ids)])
         for param_id in selected_ids:
             payload.append(param_id)
-        full_packet = self.ids_protocol_instance.pack_message(dst_addr, src_addr, 0x11, bytes(payload))
+        full_packet = self.active_protocol_instance.pack_message(dst_addr, src_addr, 0x11, bytes(payload))
 
         self._begin_manual_command_override("IDS", full_packet)
 
@@ -636,7 +497,7 @@ class ApplicationController(QObject):
         # Обновляем ожидаемые адреса ответа под текущую отправляемую команду автоопроса
         expected_addrs = self._compute_expected_response_addrs(proto_name, full_packet)
         self._auto_polling_expected_addrs = expected_addrs
-        self._apply_expected_addrs_to_protocol(proto_name, expected_addrs)
+        self._apply_expected_addrs(expected_addrs)
 
         try:
             self.com_port_controller.model.send_data(full_packet)

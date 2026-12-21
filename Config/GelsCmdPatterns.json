@@ -3,7 +3,7 @@
     "devAddr": "0D",
     "modAddr": "19"
   },
-  "DefaultPattern": "Temp1",
+  "DefaultPattern": "Shock_calibrate",
   "Echo": "CA 17 0D 05 00 01 02 03 04 05 C9 FF",
   "Gamma2": "CA 17 1E 00 00 C9 FF",
   "Gamma4": "CA 17 1D 00 00 B8 FF",
