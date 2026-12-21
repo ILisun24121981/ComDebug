@@ -531,13 +531,15 @@ class CardLogSelectionDialog(QDialog):
         self.accept()
 
 # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 4 ИЗ 17) ===
-class StructuresDisplayView(QDialog):
+class StructuresDisplayView(QWidget):
     """
     Визуальный монитор декомпозиции данных (MVC View).
     Поддерживает 'View_Name', 'all_data', 'sync_history', индивидуальные форматы в TopBar,
     описания 'description', подсветку названий 'color' и 'colors', централизованную запись логов,
-    левую док-панель и прокрутку истории.
+    сохранение состояния карточек, левую док-панель и прокрутку истории.
     """
+
+    save_ui_state_requested = pyqtSignal(dict)
 
     MIN_CARD_WIDTH = 220
     COLLAPSED_CARD_WIDTH = 34
@@ -553,7 +555,8 @@ class StructuresDisplayView(QDialog):
             is_unsaved: bool = False,
             parent=None,
             all_structures: dict = None,
-            log_manager: LogManager = None
+            log_manager: LogManager = None,
+            saved_ui_state: dict = None
     ):
         super().__init__(parent)
         self.setWindowFlags(
@@ -565,6 +568,7 @@ class StructuresDisplayView(QDialog):
 
         self.view_definitions = view_definitions
         self.all_structures = all_structures or {}
+        self.saved_ui_state = saved_ui_state if isinstance(saved_ui_state, dict) else {}
         self.history_model = None
         self.card_log_manager = log_manager if log_manager is not None else LogManager()
         self.is_global_logging = False
@@ -580,27 +584,33 @@ class StructuresDisplayView(QDialog):
         main_layout.setContentsMargins(10, 10, 10, 10)
         main_layout.setSpacing(8)
 
+        # Верхний ряд: кнопка настроек отображения (слева вне рамки TopBar) + сам TopBar
+        top_row_layout = QHBoxLayout()
+        top_row_layout.setContentsMargins(0, 0, 0, 0)
+        top_row_layout.setSpacing(8)
+
+        self.btn_view_menu = QPushButton("⋮")
+        self.btn_view_menu.setFixedSize(26, 26)
+        self.btn_view_menu.setToolTip("Настройки отображения и записи логов")
+        self.btn_view_menu.setStyleSheet(
+            "QPushButton { border: 1px solid #1D6477; border-radius: 4px; background-color: #E6F2F7; "
+            "color: #1D6477; font-weight: bold; font-size: 15px; padding: 0px; }"
+            "QPushButton:hover { background-color: #D0E6EE; border-color: #123E4A; }"
+        )
+        self.btn_view_menu.clicked.connect(self._open_view_settings_menu)
+        top_row_layout.addWidget(self.btn_view_menu, 0, Qt.AlignmentFlag.AlignVCenter)
+
         self.topbar_frame = QFrame()
         self.topbar_frame.setStyleSheet("""
             QFrame { border: 1px solid #1D6477; border-radius: 4px; background-color: #E6F2F7; }
             QLabel { border: none; background: transparent; color: #123E4A; font-size: 12px; font-weight: bold; }
         """)
         self.topbar_layout = QHBoxLayout(self.topbar_frame)
-        self.topbar_layout.setContentsMargins(8, 5, 10, 5)
+        self.topbar_layout.setContentsMargins(10, 5, 10, 5)
         self.topbar_layout.setSpacing(14)
 
-        self.btn_view_menu = QPushButton("⋮")
-        self.btn_view_menu.setFixedSize(22, 22)
-        self.btn_view_menu.setToolTip("Настройки отображения и записи логов")
-        self.btn_view_menu.setStyleSheet(
-            "QPushButton { border: 1px solid #B0C4CE; border-radius: 2px; background-color: #FFFFFF; "
-            "color: #1D6477; font-weight: bold; font-size: 14px; padding: 0px; }"
-            "QPushButton:hover { background-color: #D0E6EE; border-color: #1D6477; }"
-        )
-        self.btn_view_menu.clicked.connect(self._open_view_settings_menu)
-        self.topbar_layout.addWidget(self.btn_view_menu)
-
-        main_layout.addWidget(self.topbar_frame)
+        top_row_layout.addWidget(self.topbar_frame, stretch=1)
+        main_layout.addLayout(top_row_layout)
 
         workspace_widget = QWidget()
         workspace_layout = QHBoxLayout(workspace_widget)
@@ -655,6 +665,49 @@ class StructuresDisplayView(QDialog):
             return " — ".join(titles)
         return "Монитор декомпозиции структур данных"
 
+    @staticmethod
+    def _make_card_state_key(view_name: str, base_label: str) -> str:
+        return f"{view_name}::{base_label}"
+
+    def collect_current_ui_state(self) -> dict:
+        """Собирает текущие настройки всех карточек для сохранения в шаблон отображения."""
+        cards_order = []
+        cards_state = {}
+
+        for card_ui in self._ordered_cards:
+            key = self._make_card_state_key(card_ui["view_name"], card_ui["base_label"])
+            cards_order.append(key)
+
+            repeat_heights = {}
+            for rw in card_ui.get("repeat_widgets", []):
+                if rw.get("manual_height") is not None:
+                    repeat_heights[rw["block_id"]] = int(rw["manual_height"])
+
+            entry = {
+                "collapsed": bool(card_ui.get("collapsed", False)),
+                "history_depth": max(1, min(20, int(card_ui.get("history_depth", 1)))),
+                "sync_history": bool(card_ui.get("sync_history", False)),
+                "format": str(card_ui.get("format", "dec")),
+                "history_expanded": bool(card_ui.get("history_expanded", False)),
+            }
+            if card_ui.get("manual_card_width") is not None:
+                entry["manual_card_width"] = int(card_ui["manual_card_width"])
+            if repeat_heights:
+                entry["repeat_heights"] = repeat_heights
+
+            cards_state[key] = entry
+
+        return {
+            "cards_order": cards_order,
+            "cards": cards_state
+        }
+
+    def _handle_save_display_state_clicked(self, menu: QMenu):
+        menu.close()
+        state = self.collect_current_ui_state()
+        self.saved_ui_state = state
+        self.save_ui_state_requested.emit(state)
+
     def _open_view_settings_menu(self):
         """Меню отображения (кнопка ⋮ в левом верхнем углу окна)."""
         menu = QMenu(self)
@@ -671,7 +724,7 @@ class StructuresDisplayView(QDialog):
         box = QWidget(menu)
         vbox = QVBoxLayout(box)
         vbox.setContentsMargins(10, 6, 10, 6)
-        vbox.setSpacing(4)
+        vbox.setSpacing(8)
 
         chk_log = QCheckBox("Запись лога")
         chk_log.setChecked(self.is_global_logging)
@@ -680,6 +733,15 @@ class StructuresDisplayView(QDialog):
             lambda checked, cb=chk_log, m=menu: self._handle_global_logging_toggle(checked, cb, m)
         )
         vbox.addWidget(chk_log)
+
+        btn_save_view = QPushButton("Сохранить настройки")
+        btn_save_view.setStyleSheet(
+            "QPushButton { background-color: #1D6477; color: #FFFFFF; font-weight: bold; "
+            "border-radius: 3px; padding: 5px 10px; font-size: 11px; }"
+            "QPushButton:hover { background-color: #154B59; }"
+        )
+        btn_save_view.clicked.connect(lambda: self._handle_save_display_state_clicked(menu))
+        vbox.addWidget(btn_save_view)
 
         act = QWidgetAction(menu)
         act.setDefaultWidget(box)
@@ -815,11 +877,18 @@ class StructuresDisplayView(QDialog):
 
     def set_history_model(self, history_model):
         self.history_model = history_model
+        max_needed_depth = max(
+            (c.get("history_depth", 1) for c in self._ordered_cards),
+            default=1
+        )
+        if self.history_model and max_needed_depth > self.history_model.max_depth:
+            self.history_model.set_max_depth(max_needed_depth)
+
         for view_name, cards_list in self.cards_registry.items():
             for card_ui in cards_list:
                 self._render_card_values(view_name, card_ui)
 
-    def mark_as_saved(self):
+    def mark_as_saved(self, protocol_name: str = "", pattern_name: str = ""):
         """Скрывает предупреждение о несохранённом шаблоне после сохранения конфигурации."""
         if hasattr(self, "unsaved_label"):
             self.unsaved_label.setVisible(False)
@@ -839,7 +908,7 @@ class StructuresDisplayView(QDialog):
             "QPushButton:hover { background-color: #D0E6EE; border-color: #1D6477; }"
         )
 
-        frame = QFrame()
+        frame = QFrame(self.scroll_content_widget)
         frame.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         frame.setStyleSheet("""
             QFrame { border: 1px solid #999999; border-radius: 4px; background-color: #FAFAFA; }
@@ -958,7 +1027,8 @@ class StructuresDisplayView(QDialog):
         resize_grip.resized.connect(on_manual_resized)
         outer_layout.addWidget(resize_grip)
 
-        collapsed_tab = QFrame()
+        collapsed_tab = QFrame(self.collapsed_dock)
+        collapsed_tab.hide()
         collapsed_tab.setFixedWidth(self.COLLAPSED_CARD_WIDTH)
         collapsed_tab.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         collapsed_tab.setStyleSheet("""
@@ -1011,7 +1081,6 @@ class StructuresDisplayView(QDialog):
             or card_meta.get("all_data", False)
             or card_meta.get("keep_rows", False)
         )
-
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 17) ===
     def _open_card_settings_menu(self, view_name: str, card_idx: int, anchor_btn: QPushButton):
@@ -1229,9 +1298,19 @@ class StructuresDisplayView(QDialog):
         return 1600
 
     def _get_window_chrome_overhead_width(self) -> int:
-        """Считает суммарную ширину отступов окна, левой панели свернутых карточек и рамок."""
-        dock_w = self.collapsed_dock.width() + 8 if self.collapsed_dock.isVisible() else 0
-        return 36 + dock_w
+        """Считает точную суммарную ширину отступов окна, левой панели свернутых карточек и рамок."""
+        has_collapsed = any(
+            c.get("visible", True)
+            and c.get("has_active_data", True)
+            and c.get("collapsed", False)
+            for c in self._ordered_cards
+        )
+        if has_collapsed:
+            dock_hint_w = max(self.COLLAPSED_CARD_WIDTH, self.collapsed_dock.sizeHint().width())
+            dock_w = dock_hint_w + 8
+        else:
+            dock_w = 0
+        return 52 + dock_w
 
     def _reset_card_manual_width(self, card_ui: dict):
         card_ui["manual_card_width"] = None
@@ -1410,8 +1489,8 @@ class StructuresDisplayView(QDialog):
     def _sync_window_width_on_history_change(self, changed_card_ui: dict = None):
         """
         Синхронизирует ширину главного окна при изменении истории или составе карточек:
-        - Пока суммарная ширина карточек меньше ширины монитора — расширяет окно под карточки.
-        - Если окно уже уперлось в ширину монитора — ограничивает его шириной монитора (появляется нижняя полоса прокрутки).
+        - Пока суммарная ширина карточек меньше ширины монитора — расширяет окно так, чтобы скролл не появлялся.
+        - Если окно уперлось в ширину монитора — ограничивает его шириной монитора.
         """
         max_screen_w = self._get_screen_available_width()
         overhead_w = self._get_window_chrome_overhead_width()
@@ -1426,7 +1505,8 @@ class StructuresDisplayView(QDialog):
 
         if not expanded_cards:
             if self.collapsed_dock.isVisible():
-                target_w = min(max_screen_w, max(320, self.collapsed_dock.sizeHint().width() + 40))
+                dock_hint_w = max(self.COLLAPSED_CARD_WIDTH, self.collapsed_dock.sizeHint().width())
+                target_w = min(max_screen_w, max(320, dock_hint_w + 56))
                 self.resize(target_w, self.height())
             return
 
@@ -1442,7 +1522,6 @@ class StructuresDisplayView(QDialog):
 
         if self.width() != final_win_w:
             self.resize(final_win_w, self.height())
-
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 17) ===
     @staticmethod
@@ -1687,6 +1766,17 @@ class StructuresDisplayView(QDialog):
             self.topbar_layout.addStretch()
             return
 
+        saved_cards_map = (
+            self.saved_ui_state.get("cards", {})
+            if isinstance(self.saved_ui_state.get("cards"), dict)
+            else {}
+        )
+        saved_order = (
+            self.saved_ui_state.get("cards_order", [])
+            if isinstance(self.saved_ui_state.get("cards_order"), list)
+            else []
+        )
+
         for view_name in sorted(used_view_names):
             if view_name not in view_definitions:
                 continue
@@ -1726,9 +1816,24 @@ class StructuresDisplayView(QDialog):
                 c_label = str(card_meta.get("label", f"Карточка #{card_idx + 1}")).strip()
                 show_mode = str(card_meta.get("show_mode", "always")).lower().strip()
                 is_visible_cfg = bool(card_meta.get("visible", True))
-                is_collapsed_cfg = bool(card_meta.get("collapsed", False))
-                is_sync_cfg = bool(card_meta.get("sync_history", False))
-                hist_depth = max(1, min(20, int(card_meta.get("history_depth", 1))))
+
+                # Базовые значения из ViewStructures не содержат глубины истории — она хранится только в ui_state шаблона
+                card_state_key = self._make_card_state_key(view_name, c_label)
+                persisted_card_cfg = saved_cards_map.get(card_state_key, {})
+
+                is_collapsed_cfg = bool(persisted_card_cfg.get("collapsed", card_meta.get("collapsed", False)))
+                is_sync_cfg = bool(persisted_card_cfg.get("sync_history", card_meta.get("sync_history", False)))
+                hist_depth = max(1, min(20, int(persisted_card_cfg.get("history_depth", 1))))
+                fmt_cfg = str(persisted_card_cfg.get("format", "dec")).lower().strip()
+                if fmt_cfg not in ("dec", "hex", "bin"):
+                    fmt_cfg = "dec"
+                is_hist_expanded_cfg = bool(persisted_card_cfg.get("history_expanded", False)) and hist_depth > 2
+                manual_width_cfg = persisted_card_cfg.get("manual_card_width")
+                if manual_width_cfg is not None:
+                    try:
+                        manual_width_cfg = max(180, int(manual_width_cfg))
+                    except (TypeError, ValueError):
+                        manual_width_cfg = None
 
                 frame, title_lbl, ui_refs = self._create_card_frame(
                     c_label.upper(),
@@ -1744,6 +1849,17 @@ class StructuresDisplayView(QDialog):
                 )
                 repeat_widgets = self._build_repeat_widgets(ui_refs, card_meta, card_frame=frame)
 
+                saved_repeat_heights = persisted_card_cfg.get("repeat_heights", {})
+                if isinstance(saved_repeat_heights, dict):
+                    for rw in repeat_widgets:
+                        h_val = saved_repeat_heights.get(rw["block_id"])
+                        if h_val is not None:
+                            try:
+                                rw["manual_height"] = int(h_val)
+                                self._update_repeat_widget_height(rw)
+                            except (TypeError, ValueError):
+                                pass
+
                 is_initially_active = is_visible_cfg and (show_mode != "on_data")
 
                 card_entry = {
@@ -1755,7 +1871,7 @@ class StructuresDisplayView(QDialog):
                     "visible": is_visible_cfg,
                     "has_active_data": is_initially_active,
                     "collapsed": is_collapsed_cfg,
-                    "history_expanded": False,
+                    "history_expanded": is_hist_expanded_cfg,
                     "sync_history": is_sync_cfg,
                     "ui_refs": ui_refs,
                     "history_depth": hist_depth,
@@ -1766,22 +1882,33 @@ class StructuresDisplayView(QDialog):
                     "row_labels_map": row_labels_map,
                     "repeat_widgets": repeat_widgets,
                     "colors_palette": combined_palette,
-                    "format": "dec",
+                    "format": fmt_cfg,
                     "last_rows": initial_rows,
                     "max_seen_lbl_w": self.MIN_LABEL_WIDTH,
                     "max_seen_val_w": self.MIN_VAL_WIDTH,
-                    "manual_card_width": None
+                    "manual_card_width": manual_width_cfg
                 }
                 title_lbl.drag_started.connect(lambda gx, c=card_entry: self._on_card_drag_start(c, gx))
                 title_lbl.drag_moved.connect(lambda gx, c=card_entry: self._on_card_drag_move(c, gx))
                 title_lbl.drag_finished.connect(lambda c=card_entry: self._on_card_drag_end(c))
 
-                self._recalculate_card_widths(card_entry)
+                self._recalculate_card_widths(card_entry, cap_to_viewport=True)
                 self.cards_registry[view_name].append(card_entry)
                 self._ordered_cards.append(card_entry)
                 self.horizontal_layout.addWidget(frame, 0, Qt.AlignmentFlag.AlignTop)
 
+        if saved_order:
+            order_index = {key: idx for idx, key in enumerate(saved_order)}
+            fallback_base = len(saved_order)
+            self._ordered_cards.sort(
+                key=lambda c: order_index.get(
+                    self._make_card_state_key(c["view_name"], c["base_label"]),
+                    fallback_base
+                )
+            )
+
         self.topbar_layout.addStretch()
+
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 17) ===
     def _on_card_drag_start(self, card_ui: dict, global_x: int):
@@ -1850,12 +1977,12 @@ class StructuresDisplayView(QDialog):
         while self.collapsed_dock_layout.count():
             item = self.collapsed_dock_layout.takeAt(0)
             if item.widget():
-                item.widget().setParent(None)
+                item.widget().setVisible(False)
 
         while self.horizontal_layout.count():
             item = self.horizontal_layout.takeAt(0)
             if item.widget():
-                item.widget().setParent(None)
+                item.widget().setVisible(False)
 
         avail_h = max(120, self.scroll_area.viewport().height() - 10)
         spacing = self.collapsed_dock_layout.spacing()
@@ -1877,7 +2004,6 @@ class StructuresDisplayView(QDialog):
 
             if card_ui.get("collapsed", False):
                 frame.setVisible(False)
-                tab.setVisible(True)
                 tab_h = tab.height()
 
                 if row > 0 and (curr_col_h + spacing + tab_h > avail_h):
@@ -1886,6 +2012,7 @@ class StructuresDisplayView(QDialog):
                     curr_col_h = 0
 
                 self.collapsed_dock_layout.addWidget(tab, row, col, Qt.AlignmentFlag.AlignTop)
+                tab.setVisible(True)
                 curr_col_h += (spacing if row > 0 else 0) + tab_h
                 row += 1
                 has_collapsed = True
@@ -1917,6 +2044,7 @@ class StructuresDisplayView(QDialog):
             else:
                 v_map[int_k] = str(entry)
         return v_map, c_map
+
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 11 ИЗ 17) ===
     def _collect_schema_for_structure(
@@ -2312,7 +2440,8 @@ class StructuresDisplayView(QDialog):
 
         if not expanded_widths:
             if self.collapsed_dock.isVisible():
-                target_w = min(max_screen_width, max(320, self.collapsed_dock.sizeHint().width() + 40))
+                dock_hint_w = max(self.COLLAPSED_CARD_WIDTH, self.collapsed_dock.sizeHint().width())
+                target_w = min(max_screen_width, max(320, dock_hint_w + 56))
                 self.setMinimumSize(320, 220)
                 self.resize(target_w, 520)
             else:
@@ -2438,7 +2567,6 @@ class StructuresDisplayView(QDialog):
         card_ui["last_rows"] = reset_rows
 
         self._render_card_values(view_name, card_ui)
-
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 15 ИЗ 17) ===
     @staticmethod

@@ -150,6 +150,12 @@ class SetCmdDataViewController(QObject):
         if available_views is None:
             return False
 
+        existing_ui_state = (
+            self.temp_in_memory_config.get("ui_state")
+            if isinstance(self.temp_in_memory_config, dict)
+            else None
+        )
+
         dialog = CmdDataSettingView(
             saved_commands=saved_commands,
             available_structures=available_views,
@@ -159,7 +165,10 @@ class SetCmdDataViewController(QObject):
         )
 
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.temp_in_memory_config = dialog.get_user_configuration()
+            updated_cfg = dialog.get_user_configuration()
+            if existing_ui_state:
+                updated_cfg["ui_state"] = existing_ui_state
+            self.temp_in_memory_config = updated_cfg
             return True
         return False
 
@@ -186,7 +195,10 @@ class SetCmdDataViewController(QObject):
 
             try:
                 if self.live_display_dialog and self.live_display_dialog.isVisible():
-                    self.live_display_dialog.mark_as_saved()
+                    self.live_display_dialog.mark_as_saved(
+                        protocol_name=self.active_protocol,
+                        pattern_name=name
+                    )
             except RuntimeError:
                 self.live_display_dialog = None
 
@@ -210,6 +222,44 @@ class SetCmdDataViewController(QObject):
         self.live_display_dialog = None
         self.display_math_controller.set_active_display_dialog(None)
 
+    def _handle_save_view_ui_state(self, ui_state: dict):
+        """Сохраняет состояние карточек в выбранный шаблон или в память для несохранённого шаблона."""
+        is_unsaved = self.view.radio_new.isChecked() or self.view.input_pattern_name.isVisible()
+        if is_unsaved:
+            if not isinstance(self.temp_in_memory_config, dict):
+                self.temp_in_memory_config = {}
+            self.temp_in_memory_config["ui_state"] = ui_state
+            if self.live_display_dialog and self.live_display_dialog.isVisible():
+                QMessageBox.information(
+                    self.live_display_dialog,
+                    "Настройки применены",
+                    "Настройки карточек сохранены в памяти.\n"
+                    "Нажмите «Сохранить» на главной панели, чтобы записать шаблон на диск."
+                )
+            return
+
+        pattern_name = self.view.combo_patterns.currentText().strip()
+        if not pattern_name:
+            return
+
+        cfg = self.cmd_view_manager.load_pattern_config(self.active_protocol, pattern_name, force_reload=True)
+        if cfg is None:
+            return
+        cfg_copy = dict(cfg)
+        if ui_state:
+            cfg_copy["ui_state"] = ui_state
+        else:
+            cfg_copy.pop("ui_state", None)
+
+        if self.cmd_view_manager.save_pattern(self.active_protocol, pattern_name, cfg_copy):
+            self.temp_in_memory_config = cfg_copy
+            if self.live_display_dialog and self.live_display_dialog.isVisible():
+                QMessageBox.information(
+                    self.live_display_dialog,
+                    "Отображение сохранено",
+                    f"Вид отображения для шаблона «{pattern_name}» успешно сохранён."
+                )
+
     def open_telemetry_display_window(self):
         """Открывает визуальный монитор структур данных и запоминает последний выбранный шаблон."""
         self.cmd_view_manager.invalidate_cache()
@@ -217,6 +267,7 @@ class SetCmdDataViewController(QObject):
         is_unsaved = self.view.radio_new.isChecked() or self.view.input_pattern_name.isVisible()
         if is_unsaved:
             active_mappings = CmdViewManager.normalize_mappings(self.temp_in_memory_config.get("mappings", {}))
+            saved_ui_state = self.temp_in_memory_config.get("ui_state", {})
         else:
             pattern_name = self.view.combo_patterns.currentText()
             if not pattern_name:
@@ -225,6 +276,7 @@ class SetCmdDataViewController(QObject):
             if cfg is None:
                 return
             active_mappings = CmdViewManager.normalize_mappings(cfg.get("mappings", {}))
+            saved_ui_state = cfg.get("ui_state", {})
             self.cmd_view_manager.save_last_selected_pattern(self.active_protocol, pattern_name)
 
         view_definitions = self.cmd_view_manager.load_available_view_structures(force_reload=True)
@@ -251,10 +303,13 @@ class SetCmdDataViewController(QObject):
             is_unsaved=is_unsaved,
             parent=None,
             all_structures=all_structures,
-            log_manager=self.log_manager
+            log_manager=self.log_manager,
+            saved_ui_state=saved_ui_state
         )
+        dialog.save_ui_state_requested.connect(self._handle_save_view_ui_state)
         self.live_display_dialog = dialog
         dialog.destroyed.connect(self._on_display_dialog_destroyed)
         self.display_math_controller.set_active_display_dialog(dialog)
         dialog.show()
+
 
