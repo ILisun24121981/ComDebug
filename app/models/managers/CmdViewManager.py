@@ -1,11 +1,12 @@
-# === ФАЙЛ: app/models/managers/CmdViewManager.py (ЧАСТЬ 1 ИЗ 4) ===
+# === ФАЙЛ: app/models/managers/CmdViewManager.py (ЧАСТЬ 1 ИЗ 3) ===
 import json
+import os
 import pathlib
-import sys
-import re
-from PyQt6.QtWidgets import QApplication, QMessageBox
+import subprocess
+from app.models.managers.base import BaseJsonPatternsManager
 
-class CmdViewManager:
+
+class CmdViewManager(BaseJsonPatternsManager):
     """
     Модель управления картой соответствий команд, бинарными структурами (Structures/)
     и визуальными представлениями (ViewStructures/).
@@ -13,26 +14,23 @@ class CmdViewManager:
     """
 
     DEFAULT_VIEW_KEY = "DefaultView"
+    _JSON_ERROR_HINT = "Исправьте ошибку в файле и повторно нажмите «Открыть»."
 
     def __init__(self):
-        if getattr(sys, 'frozen', False):
-            base_dir = pathlib.Path(sys.executable).resolve().parent
-        else:
-            base_dir = pathlib.Path(__file__).resolve().parents[3]
+        super().__init__()
 
-        self.mappings_dir = base_dir / "ViewMappings"
+        self.mappings_dir = self.base_dir / "ViewMappings"
         self.mappings_dir.mkdir(exist_ok=True)
 
-        self.structures_dir = base_dir / "Structures"
+        self.structures_dir = self.base_dir / "Structures"
         self.structures_dir.mkdir(exist_ok=True)
 
-        self.view_structs_dir = base_dir / "ViewStructures"
+        self.view_structs_dir = self.base_dir / "ViewStructures"
         self.view_structs_dir.mkdir(exist_ok=True)
 
         self._structures_cache: dict | None = None
         self._views_cache: dict | None = None
         self._mappings_cache: dict[str, dict] = {}
-        self._reported_errors: set[str] = set()
 
     @staticmethod
     def normalize_mappings(raw_mappings) -> dict[str, str]:
@@ -87,56 +85,6 @@ class CmdViewManager:
         self._mappings_cache.clear()
         self._reported_errors.clear()
 
-    def _notify_json_syntax_error(self, file_path: pathlib.Path, err: Exception):
-        """Показывает диалоговое окно с точным указанием файла, строки и кнопкой 'Открыть'."""
-        err_key = f"{file_path.resolve()}::{err}"
-        if err_key in self._reported_errors:
-            return
-        self._reported_errors.add(err_key)
-
-        try:
-            rel_path = file_path.relative_to(self.structures_dir.parent)
-        except ValueError:
-            rel_path = file_path
-
-        if isinstance(err, json.JSONDecodeError):
-            details = (
-                f"Файл: {rel_path}\n"
-                f"Строка: {err.lineno}, столбец: {err.colno}\n"
-                f"Причина: {err.msg}\n\n"
-                f"Исправьте ошибку в файле и повторно нажмите «Открыть»."
-            )
-        else:
-            details = f"Файл: {rel_path}\nОшибка чтения: {err}"
-
-        print(f"[CmdViewManager] Ошибка синтаксиса JSON:\n{details}")
-
-        app = QApplication.instance()
-        if app is not None:
-            parent_win = app.activeWindow()
-            msg_box = QMessageBox(parent_win)
-            msg_box.setIcon(QMessageBox.Icon.Critical)
-            msg_box.setWindowTitle("Ошибка синтаксиса JSON")
-            msg_box.setText(details)
-
-            btn_open = msg_box.addButton("Открыть", QMessageBox.ButtonRole.ActionRole)
-            msg_box.addButton("ОК", QMessageBox.ButtonRole.AcceptRole)
-            msg_box.exec()
-
-            if msg_box.clickedButton() == btn_open:
-                self._open_file_in_editor(file_path)
-
-    @staticmethod
-    def _open_file_in_editor(file_path: pathlib.Path):
-        """Открывает JSON-файл в программе по умолчанию в ОС."""
-        import os
-        import subprocess
-        normalized_path = os.path.abspath(str(file_path))
-        if os.name == 'nt':
-            os.startfile(normalized_path)
-        else:
-            subprocess.Popen(['xdg-open', normalized_path])
-
     def _get_file_path(self, protocol_name: str) -> pathlib.Path:
         return self.mappings_dir / f"{protocol_name}CmdViewMappings.json"
 
@@ -153,7 +101,7 @@ class CmdViewManager:
                         data = json.load(f)
                 except Exception as e:
                     self._structures_cache = None
-                    self._notify_json_syntax_error(file_path, e)
+                    self.notify_json_syntax_error(file_path, e, hint_text=self._JSON_ERROR_HINT)
                     return None
 
                 struct_name = file_path.stem
@@ -191,7 +139,7 @@ class CmdViewManager:
                         data = json.load(f)
                 except Exception as e:
                     self._views_cache = None
-                    self._notify_json_syntax_error(file_path, e)
+                    self.notify_json_syntax_error(file_path, e, hint_text=self._JSON_ERROR_HINT)
                     return None
 
                 view_name = file_path.stem
@@ -258,23 +206,15 @@ class CmdViewManager:
             return True
         return False
 
-    @staticmethod
-    def _natural_sort_key(text: str):
-        return [
-            int(part) if part.isdigit() else part.lower()
-            for part in re.split(r"(\d+)", text)
-        ]
-
     def _sort_patterns_dict(self, data: dict) -> dict:
         sorted_dict = {}
         if self.DEFAULT_VIEW_KEY in data and data[self.DEFAULT_VIEW_KEY]:
             sorted_dict[self.DEFAULT_VIEW_KEY] = data[self.DEFAULT_VIEW_KEY]
         pattern_keys = [k for k in data.keys() if k != self.DEFAULT_VIEW_KEY]
-        for key in sorted(pattern_keys, key=self._natural_sort_key):
+        for key in sorted(pattern_keys, key=self.natural_sort_key):
             sorted_dict[key] = data[key]
         return sorted_dict
-
-    # === ФАЙЛ: app/models/managers/CmdViewManager.py (ЧАСТЬ 2 ИЗ 4) ===
+    # === ФАЙЛ: app/models/managers/CmdViewManager.py (ЧАСТЬ 2 ИЗ 3) ===
     def save_pattern(self, protocol_name: str, name: str, config: dict) -> bool:
         if not protocol_name or not name or name == self.DEFAULT_VIEW_KEY:
             return False
@@ -312,19 +252,7 @@ class CmdViewManager:
 
     def generate_next_default_name(self, protocol_name: str) -> str:
         names = self.load_pattern_names(protocol_name)
-        if not names:
-            return "Temp1"
-
-        max_num = 0
-        pattern = re.compile(r"^Temp(\d+)$", re.IGNORECASE)
-        for name in names:
-            match = pattern.match(name.strip())
-            if match:
-                num = int(match.group(1))
-                if num > max_num:
-                    max_num = num
-
-        return "Temp1" if max_num == 0 else f"Temp{max_num + 1}"
+        return self.compute_next_numbered_name(names, prefix="Temp")
 
     def _read_file(self, protocol_name: str, force_reload: bool = False) -> dict | None:
         if not protocol_name:
@@ -343,7 +271,7 @@ class CmdViewManager:
                 return loaded
         except Exception as e:
             self._mappings_cache.pop(protocol_name, None)
-            self._notify_json_syntax_error(file_path, e)
+            self.notify_json_syntax_error(file_path, e, hint_text=self._JSON_ERROR_HINT)
             return None
 
     def _write_file(self, protocol_name: str, data: dict) -> bool:
@@ -358,17 +286,8 @@ class CmdViewManager:
     def _generate_next_name_in_dir(self, target_dir: pathlib.Path, prefix: str = "Temp") -> str:
         if not target_dir.exists():
             return f"{prefix}1"
-
-        max_num = 0
-        pattern = re.compile(rf"^{re.escape(prefix)}(\d+)$", re.IGNORECASE)
-        for file_path in target_dir.glob("*.json"):
-            match = pattern.match(file_path.stem.strip())
-            if match:
-                num = int(match.group(1))
-                if num > max_num:
-                    max_num = num
-
-        return f"{prefix}1" if max_num == 0 else f"{prefix}{max_num + 1}"
+        stems = [file_path.stem for file_path in target_dir.glob("*.json")]
+        return self.compute_next_numbered_name(stems, prefix=prefix)
 
     def generate_next_binary_struct_default_name(self) -> str:
         return self._generate_next_name_in_dir(self.structures_dir, prefix="Struct")
@@ -378,15 +297,12 @@ class CmdViewManager:
 
     @staticmethod
     def _reveal_file_in_explorer(file_path: pathlib.Path):
-        import os
-        import subprocess
         normalized_path = os.path.abspath(str(file_path))
         if os.name == 'nt':
             subprocess.Popen(f'explorer /select,"{normalized_path}"')
         else:
             subprocess.Popen(['xdg-open', os.path.dirname(normalized_path)])
-
-    # === ФАЙЛ: app/models/managers/CmdViewManager.py (ЧАСТЬ 3 ИЗ 4) ===
+    # === ФАЙЛ: app/models/managers/CmdViewManager.py (ЧАСТЬ 3 ИЗ 3 — КОНЕЦ ФАЙЛА) ===
     def create_binary_structure_template(self, struct_name: str) -> tuple[bool, str]:
         """Создает файл-заготовку бинарной структуры в папке Structures/ со всеми примерами и инструкцией наверху."""
         if not struct_name:
@@ -526,8 +442,6 @@ class CmdViewManager:
         except Exception as e:
             return False, str(e)
 
-
-    # === ФАЙЛ: app/models/managers/CmdViewManager.py (ЧАСТЬ 4 ИЗ 4 — КОНЕЦ ФАЙЛА) ===
     def create_empty_structure_template(self, struct_name: str) -> tuple[bool, str]:
         """Создает файл-заготовку визуального отображения в папке ViewStructures/ с инструкцией наверху."""
         if not struct_name:
@@ -618,5 +532,3 @@ class CmdViewManager:
         if deleted_any:
             self._views_cache = None
         return deleted_any
-
-

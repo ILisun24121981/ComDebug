@@ -1,22 +1,18 @@
-# === ФАЙЛ: app/models/AutoPollingPatternsManager.py (ЦЕЛИКОМ) ===
-import sys
+# === ФАЙЛ: app/models/managers/AutoPollingPatternsManager.py (ЦЕЛИКОМ) ===
 import json
 import pathlib
-import re
+from app.models.managers.base import BaseJsonPatternsManager
 
 
-class AutoPollingPatternsManager:
+class AutoPollingPatternsManager(BaseJsonPatternsManager):
     """
     Модель управления сохраненными конфигурациями автоопроса (MVC Model).
     Изолированно работает с файлами {Protocol}AutoPollingPatterns.json.
     """
 
     def __init__(self):
-        if getattr(sys, 'frozen', False):
-            base_dir = pathlib.Path(sys.executable).resolve().parent
-        else:
-            base_dir = pathlib.Path(__file__).resolve().parents[3]
-        self.config_dir = base_dir / "Config"
+        super().__init__()
+        self.config_dir = self.base_dir / "Config"
         self.config_dir.mkdir(exist_ok=True)
 
     def _get_file_path(self, protocol_name: str) -> pathlib.Path:
@@ -32,14 +28,6 @@ class AutoPollingPatternsManager:
         data = self._read_file(protocol_name)
         return data.get(name, {})
 
-    @staticmethod
-    def _natural_sort_key(text: str):
-        """Ключ для естественной алфавитной сортировки (Temp2 перед Temp10)."""
-        return [
-            int(part) if part.isdigit() else part.lower()
-            for part in re.split(r"(\d+)", text)
-        ]
-
     def _sort_patterns_dict(self, data: dict) -> dict:
         """Сортирует шаблоны по алфавиту, сохраняя DefaultPattern в начале файла."""
         sorted_dict = {}
@@ -47,7 +35,7 @@ class AutoPollingPatternsManager:
             sorted_dict["DefaultPattern"] = data["DefaultPattern"]
 
         pattern_keys = [k for k in data.keys() if k != "DefaultPattern"]
-        for key in sorted(pattern_keys, key=self._natural_sort_key):
+        for key in sorted(pattern_keys, key=self.natural_sort_key):
             sorted_dict[key] = data[key]
 
         return sorted_dict
@@ -71,31 +59,9 @@ class AutoPollingPatternsManager:
         return self._write_file(protocol_name, self._sort_patterns_dict(data))
 
     def generate_next_default_name(self, protocol_name: str) -> str:
-        """
-        Сканирует сохраненные имена конфигураций автоопроса.
-        ИСПРАВЛЕНО: Если они пусты или шаблонов Temp еще нет —
-        всегда возвращает Temp1 в качестве стартового дефолта.
-        """
-        names = self.load_pattern_names(protocol_name)
-        if not names:
-            return "Temp1"
-
-        max_num = 0
-        pattern = re.compile(r"^Temp(\d+)$", re.IGNORECASE)
-
-        for name in names:
-            match = pattern.match(name.strip())
-            if match:
-                num = int(match.group(1))
-                if num > max_num:
-                    max_num = num
-
-        # Если шаблоны на диске есть, но ни один не подходит под TempX,
-        # или максимальный найденный индекс равен 0 — выдаем Temp1
-        if max_num == 0:
-            return "Temp1"
-
-        return f"Temp{max_num + 1}"
+        """Вычисляет следующее свободное имя Temp1, Temp2, ..."""
+        names = [n for n in self.load_pattern_names(protocol_name) if n != "DefaultPattern"]
+        return self.compute_next_numbered_name(names, prefix="Temp")
 
     def _read_file(self, protocol_name: str) -> dict:
         if not protocol_name:
@@ -106,7 +72,8 @@ class AutoPollingPatternsManager:
         try:
             with open(file_path, "r", encoding="utf-8") as f:
                 return json.load(f)
-        except Exception:
+        except Exception as e:
+            self.notify_json_syntax_error(file_path, e)
             return {}
 
     def _write_file(self, protocol_name: str, data: dict) -> bool:

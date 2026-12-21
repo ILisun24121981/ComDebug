@@ -1,12 +1,10 @@
 # === ФАЙЛ: app/models/managers/CmdPatternsManager.py (ЧАСТЬ 1 ИЗ 2) ===
-import sys
 import json
 import pathlib
-import re
-from PyQt6.QtWidgets import QApplication, QMessageBox
+from app.models.managers.base import BaseJsonPatternsManager
 
 
-class CmdPatternsManager:
+class CmdPatternsManager(BaseJsonPatternsManager):
     """
     Модель управления шаблонами команд (MVC Model).
     Кеширует прочитанные шаблоны в оперативной памяти и сообщает об ошибках синтаксиса JSON.
@@ -16,16 +14,12 @@ class CmdPatternsManager:
     DEFAULT_ADDRESS_KEY = "DefaultAddress"
 
     def __init__(self):
-        if getattr(sys, 'frozen', False):
-            base_dir = pathlib.Path(sys.executable).resolve().parent
-        else:
-            base_dir = pathlib.Path(__file__).resolve().parents[3]
-        self.config_dir = base_dir / "Config"
+        super().__init__()
+        self.config_dir = self.base_dir / "Config"
         self.config_dir.mkdir(exist_ok=True)
 
         self._patterns_cache: dict[str, dict] = {}
         self._extracted_cache: dict[tuple[str, str], dict] = {}
-        self._reported_errors: set[str] = set()
 
     @classmethod
     def _is_reserved_key(cls, key: str) -> bool:
@@ -42,56 +36,6 @@ class CmdPatternsManager:
             self._patterns_cache.clear()
             self._extracted_cache.clear()
         self._reported_errors.clear()
-
-    def _notify_json_syntax_error(self, file_path: pathlib.Path, err: Exception):
-        """Показывает окно с указанием файла шаблонов команд, строки и кнопкой 'Открыть'."""
-        err_key = f"{file_path.resolve()}::{err}"
-        if err_key in self._reported_errors:
-            return
-        self._reported_errors.add(err_key)
-
-        try:
-            rel_path = file_path.relative_to(self.config_dir.parent)
-        except ValueError:
-            rel_path = file_path
-
-        if isinstance(err, json.JSONDecodeError):
-            details = (
-                f"Файл: {rel_path}\n"
-                f"Строка: {err.lineno}, столбец: {err.colno}\n"
-                f"Причина: {err.msg}\n\n"
-                f"Проверьте наличие лишних запятых, кавычек или незакрытых скобок."
-            )
-        else:
-            details = f"Файл: {rel_path}\nОшибка чтения: {err}"
-
-        print(f"[CmdPatternsManager] Ошибка синтаксиса JSON:\n{details}")
-
-        app = QApplication.instance()
-        if app is not None:
-            parent_win = app.activeWindow()
-            msg_box = QMessageBox(parent_win)
-            msg_box.setIcon(QMessageBox.Icon.Critical)
-            msg_box.setWindowTitle("Ошибка синтаксиса JSON")
-            msg_box.setText(details)
-
-            btn_open = msg_box.addButton("Открыть", QMessageBox.ButtonRole.ActionRole)
-            msg_box.addButton("ОК", QMessageBox.ButtonRole.AcceptRole)
-            msg_box.exec()
-
-            if msg_box.clickedButton() == btn_open:
-                self._open_file_in_editor(file_path)
-
-    @staticmethod
-    def _open_file_in_editor(file_path: pathlib.Path):
-        """Открывает JSON-файл в программе по умолчанию в ОС."""
-        import os
-        import subprocess
-        normalized_path = os.path.abspath(str(file_path))
-        if os.name == 'nt':
-            os.startfile(normalized_path)
-        else:
-            subprocess.Popen(['xdg-open', normalized_path])
 
     def _get_file_path(self, protocol_name: str) -> pathlib.Path:
         """Возвращает полный путь к JSON-файлу шаблонов команд для указанного протокола."""
@@ -190,8 +134,7 @@ class CmdPatternsManager:
             self._patterns_cache[protocol_name] = ordered
         except Exception as e:
             print(f"[CmdPatternsManager] Ошибка сохранения DefaultAddress: {e}")
-
-# === ФАЙЛ: app/models/managers/CmdPatternsManager.py (ЧАСТЬ 2 ИЗ 2 — КОНЕЦ ФАЙЛА) ===
+    # === ФАЙЛ: app/models/managers/CmdPatternsManager.py (ЧАСТЬ 2 ИЗ 2 — КОНЕЦ ФАЙЛА) ===
     def extract_pattern_data(
         self, protocol_name: str, pattern_name: str
     ) -> dict:
@@ -239,14 +182,6 @@ class CmdPatternsManager:
         self._extracted_cache[cache_key] = result
         return result
 
-    @staticmethod
-    def _natural_sort_key(text: str):
-        """Ключ для естественной алфавитной сортировки (учитывает регистр и числа внутри строк)."""
-        return [
-            int(part) if part.isdigit() else part.lower()
-            for part in re.split(r"(\d+)", text)
-        ]
-
     def _sort_patterns_dict(self, patterns: dict) -> dict:
         """
         Возвращает новый словарь, где служебные блоки 'DefaultAddress' и 'DefaultPattern'
@@ -261,7 +196,7 @@ class CmdPatternsManager:
             sorted_dict[self.DEFAULT_PATTERN_KEY] = default_val
 
         command_keys = [k for k in patterns.keys() if not self._is_reserved_key(k)]
-        for key in sorted(command_keys, key=self._natural_sort_key):
+        for key in sorted(command_keys, key=self.natural_sort_key):
             sorted_dict[key] = patterns[key]
 
         return sorted_dict
@@ -320,28 +255,9 @@ class CmdPatternsManager:
             return False
 
     def generate_next_default_cmd_name(self, protocol_name: str) -> str:
-        """
-        Сканирует сохраненные шаблоны команд в файле {Protocol}CmdPatterns.json
-        и вычисляет следующее имя TempX.
-        """
+        """Сканирует сохраненные шаблоны команд и вычисляет следующее имя TempX."""
         names = self.load_patterns_names(protocol_name)
-        if not names:
-            return "Temp1"
-
-        max_num = 0
-        pattern = re.compile(r"^Temp(\d+)$", re.IGNORECASE)
-
-        for name in names:
-            match = pattern.match(name.strip())
-            if match:
-                num = int(match.group(1))
-                if num > max_num:
-                    max_num = num
-
-        if max_num == 0:
-            return "Temp1"
-
-        return f"Temp{max_num + 1}"
+        return self.compute_next_numbered_name(names, prefix="Temp")
 
     def _read_file(self, protocol_name: str, force_reload: bool = False) -> dict:
         if not protocol_name:
@@ -360,5 +276,5 @@ class CmdPatternsManager:
                 self._patterns_cache[protocol_name] = loaded
                 return loaded
         except Exception as e:
-            self._notify_json_syntax_error(file_path, e)
+            self.notify_json_syntax_error(file_path, e)
             return {}
