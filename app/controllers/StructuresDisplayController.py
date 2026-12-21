@@ -1,13 +1,15 @@
-# === ФАЙЛ: app/controllers/StructuresDisplayController.py (ЧАСТЬ 1 ИЗ 1 — ЦЕЛИКОМ) ===
+# === ФАЙЛ: app/controllers/StructuresDisplayController.py (ЦЕЛИКОМ) ===
+import datetime
 from PyQt6.QtCore import QObject, pyqtSignal
 from app.models.BinaryStructureParser import BinaryStructureParser
 from app.models.HistoryModel import HistoryModel
+from app.models.StructureViewMapper import StructureViewMapper
 
 
 class StructuresDisplayController(QObject):
     """
-    Контроллер связки бинарного парсера (Structures/), модели истории (HistoryModel)
-    и визуального монитора (ViewStructures/).
+    Контроллер связки бинарного парсера (Structures/), модели истории (HistoryModel),
+    маппера представлений (StructureViewMapper) и визуального монитора (ViewStructures/).
     """
     packet_unpacked = pyqtSignal(str, dict)
 
@@ -35,7 +37,7 @@ class StructuresDisplayController(QObject):
                 self.packet_unpacked.connect(self.live_display_dialog.update_view_data)
 
     def clear_history(self):
-        """Сбрасывает историю телеметрии."""
+        """Сбрасывает историю данных."""
         self.history_model.clear_all()
 
     def _is_display_window_open(self) -> bool:
@@ -137,7 +139,6 @@ class StructuresDisplayController(QObject):
         if not has_any_parsed_values:
             return f"Отображение [{view_name}]: в ответе нет данных для отображения ({len(payload_bytes)} байт)"
 
-        from app.views.StructuresDisplayView import StructuresDisplayView
         has_view_data = False
         for tb_item in view_meta.get("top_bar", []):
             if isinstance(tb_item, dict) and str(tb_item.get("source", "")).strip() in unpacked_data.get("items", {}):
@@ -149,8 +150,8 @@ class StructuresDisplayController(QObject):
                 if not isinstance(card_meta, dict) or not card_meta.get("visible", True):
                     continue
                 if (
-                    StructuresDisplayView._resolve_card_rows_from_data(card_meta, unpacked_data)
-                    or StructuresDisplayView._resolve_card_repeat_entries(card_meta, unpacked_data)
+                    StructureViewMapper.resolve_card_rows_from_data(card_meta, unpacked_data)
+                    or StructureViewMapper.resolve_card_repeat_entries(card_meta, unpacked_data)
                 ):
                     has_view_data = True
                     break
@@ -162,26 +163,23 @@ class StructuresDisplayController(QObject):
 
     def _record_history_background(self, view_name: str, view_meta: dict, unpacked_data: dict):
         """Записывает историю всех карточек представления в фоне, пока окно монитора закрыто."""
-        import datetime
-        from app.views.StructuresDisplayView import StructuresDisplayView
-
         for card_idx, card_meta in enumerate(view_meta.get("cards", [])):
             if not isinstance(card_meta, dict) or not card_meta.get("visible", True):
                 continue
 
-            new_rows = StructuresDisplayView._resolve_card_rows_from_data(card_meta, unpacked_data)
-            repeat_entries = StructuresDisplayView._resolve_card_repeat_entries(card_meta, unpacked_data)
+            new_rows = StructureViewMapper.resolve_card_rows_from_data(card_meta, unpacked_data)
+            repeat_entries = StructureViewMapper.resolve_card_repeat_entries(card_meta, unpacked_data)
             if not new_rows and not repeat_entries:
                 continue
 
             if new_rows:
-                is_accumulating = StructuresDisplayView._is_sync_history_relevant(card_meta)
+                is_accumulating = StructureViewMapper.is_sync_history_relevant(card_meta)
                 if is_accumulating:
                     all_params = [r["param_name"] for r in new_rows]
                     present_vals = {r["param_name"]: r["value"] for r in new_rows}
                     self.history_model.record_persistent_step(view_name, card_idx, all_params, present_vals)
                 else:
-                    branch_key = StructuresDisplayView._get_card_branch_key(card_meta, new_rows)
+                    branch_key = StructureViewMapper.get_card_branch_key(card_meta, new_rows)
                     vals_by_param = {r["param_name"]: r["value"] for r in new_rows}
                     self.history_model.record_dynamic_frame(view_name, card_idx, vals_by_param, branch_key=branch_key)
 

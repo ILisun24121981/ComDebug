@@ -1,14 +1,14 @@
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 1 ИЗ 15) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 1 ИЗ 10) ===
 import datetime
-import re
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QMenu, QWidgetAction, QCheckBox,
     QLabel, QPlainTextEdit, QScrollArea, QWidget, QFrame, QPushButton, QRadioButton,
     QButtonGroup, QSizePolicy, QMessageBox
 )
-from PyQt6.QtGui import QFont, QFontMetrics, QColor
+from PyQt6.QtGui import QFont, QFontMetrics
 from PyQt6.QtCore import Qt, pyqtSlot, pyqtSignal
 from app.models.managers.LogManager import LogManager
+from app.models.StructureViewMapper import StructureViewMapper
 from app.views.structures_display import (
     DraggableCardTitleLabel,
     ValueCellLabel,
@@ -383,8 +383,7 @@ class StructuresDisplayView(QWidget):
         """Скрывает предупреждение о несохранённом шаблоне после сохранения конфигурации."""
         if hasattr(self, "unsaved_label"):
             self.unsaved_label.setVisible(False)
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 15) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 10) ===
     def _create_card_frame(
         self,
         title_text: str,
@@ -562,17 +561,7 @@ class StructuresDisplayView(QWidget):
         btn_expand_hist.clicked.connect(on_expand_history_toggled)
 
         return frame, title_lbl, ui_refs
-
-    @staticmethod
-    def _is_sync_history_relevant(card_meta: dict) -> bool:
-        """Чекбокс 'Синхронно' актуален только для карточек, сохраняющих строки разных веток/пакетов."""
-        return bool(
-            card_meta.get("persistent", False)
-            or card_meta.get("all_data", False)
-            or card_meta.get("keep_rows", False)
-        )
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 15) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 10) ===
     def _open_card_settings_menu(self, view_name: str, card_idx: int, anchor_btn: QPushButton):
         cards_list = self.cards_registry.get(view_name, [])
         if not (0 <= card_idx < len(cards_list)):
@@ -717,7 +706,7 @@ class StructuresDisplayView(QWidget):
 
         btn_clear_hist = QPushButton("Очистить", hist_widget)
         btn_clear_hist.setFixedHeight(20)
-        btn_clear_hist.setToolTip("Очистить накопную историю значений этой карточки")
+        btn_clear_hist.setToolTip("Очистить накопленную историю значений этой карточки")
         btn_clear_hist.setStyleSheet(
             "QPushButton { border: 1px solid #D43F3A; border-radius: 2px; background-color: #FDECEA; "
             "color: #B52B27; font-size: 11px; font-weight: bold; padding: 0px 8px; }"
@@ -729,7 +718,7 @@ class StructuresDisplayView(QWidget):
         depth_row.addStretch()
         hist_vbox.addLayout(depth_row)
 
-        if self._is_sync_history_relevant(card_ui["meta"]):
+        if StructureViewMapper.is_sync_history_relevant(card_ui["meta"]):
             chk_sync = QCheckBox("Синхронно", hist_widget)
             chk_sync.setChecked(bool(card_ui.get("sync_history", False)))
             chk_sync.setStyleSheet("QCheckBox { color: #000000; font-size: 11px; font-weight: normal; spacing: 6px; }")
@@ -749,8 +738,7 @@ class StructuresDisplayView(QWidget):
 
         pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft())
         menu.exec(pos)
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 4 ИЗ 15) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 4 ИЗ 10) ===
     @staticmethod
     def _clear_card_grids(card_ui: dict):
         ui = card_ui["ui_refs"]
@@ -772,7 +760,7 @@ class StructuresDisplayView(QWidget):
     def _estimate_max_text_for_row(self, r_info: dict, fmt_type: str) -> str:
         f_type = r_info.get("type", "uint32_t")
         v_map = r_info.get("values_map", {})
-        candidates = [self._format_value(0, f_type, fmt_type, {})]
+        candidates = [StructureViewMapper.format_value(0, f_type, fmt_type, {})]
         if fmt_type == "dec" and isinstance(v_map, dict):
             for k, label_txt in v_map.items():
                 candidates.append(f"{k} ({label_txt})")
@@ -1011,38 +999,7 @@ class StructuresDisplayView(QWidget):
 
         if self.width() != final_win_w:
             self.resize(final_win_w, self.height())
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 5 ИЗ 15) ===
-    @staticmethod
-    def _resolve_color_alias(raw_color: str, palette: dict = None) -> str:
-        """Если raw_color — псевдоним из словаря colors, возвращает его HEX-код, иначе сам raw_color."""
-        clean = str(raw_color or "").strip()
-        if not clean:
-            return ""
-        if isinstance(palette, dict) and clean in palette:
-            return str(palette[clean]).strip()
-        return clean
-
-    @staticmethod
-    def _resolve_effective_row_color(r_info: dict, current_val, palette: dict = None) -> str:
-        """
-        Определяет итоговый цвет фона названия и разворачивает псевдонимы из словаря colors:
-        1) Приоритет у цвета текущего варианта из values_colors.
-        2) Если у варианта цвет не задан — используется базовый цвет поля color.
-        3) Если нигде не задан — возвращается пустая строка (прозрачный фон).
-        """
-        val_colors = r_info.get("values_colors") or {}
-        chosen = ""
-        if current_val is not None and isinstance(current_val, int):
-            signed_val = StructuresDisplayView._to_signed_int(current_val, r_info.get("type", "uint32_t"))
-            if signed_val in val_colors and val_colors[signed_val]:
-                chosen = val_colors[signed_val]
-            elif current_val in val_colors and val_colors[current_val]:
-                chosen = val_colors[current_val]
-        if not chosen:
-            chosen = str(r_info.get("color", "") or "").strip()
-        return StructuresDisplayView._resolve_color_alias(chosen, palette)
-
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 5 ИЗ 10) ===
     def _populate_grid_rows(
             self,
             ui_refs: dict,
@@ -1106,7 +1063,7 @@ class StructuresDisplayView(QWidget):
             lbl_name = ParamDescriptionLabel(display_label, description, is_bit=is_bit, parent=fixed_widget)
             lbl_name.setFixedHeight(18)
             lbl_name.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            eff_color = self._resolve_effective_row_color(r_info, r_info.get("value"), palette)
+            eff_color = StructureViewMapper.resolve_effective_row_color(r_info, r_info.get("value"), palette)
             lbl_name.apply_background_color(eff_color)
 
             fixed_grid.addWidget(lbl_name, grid_row, 0)
@@ -1129,8 +1086,7 @@ class StructuresDisplayView(QWidget):
             inputs_map[row_key] = row_edits
 
         return inputs_map, label_widgets, row_labels_map
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 15) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 10) ===
     def _handle_repeat_text_resize(self, rw: dict, delta_y: int):
         """Ручное изменение высоты текстового поля мышью за нижнюю границу."""
         line_h = rw["line_h"]
@@ -1244,8 +1200,7 @@ class StructuresDisplayView(QWidget):
             repeat_widgets.append(rw_entry)
 
         return repeat_widgets
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 7 ИЗ 15) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 7 ИЗ 10) ===
     def _build_all_views(self, active_mappings: dict, view_definitions: dict):
         used_view_names = set(active_mappings.values())
         if not used_view_names:
@@ -1277,7 +1232,9 @@ class StructuresDisplayView(QWidget):
 
             struct_palette = {}
             if target_struct_name:
-                _, _, _, struct_palette = self._collect_schema_for_structure(target_struct_name)
+                _, _, _, struct_palette = StructureViewMapper.collect_schema_for_structure(
+                    target_struct_name, self.all_structures
+                )
             combined_palette = dict(struct_palette)
             if isinstance(view_meta.get("colors"), dict):
                 combined_palette.update(view_meta["colors"])
@@ -1332,7 +1289,9 @@ class StructuresDisplayView(QWidget):
                     lambda d_px, v=view_name, idx=card_idx: self._handle_card_manual_resize(v, idx, d_px)
                 )
 
-                initial_rows = self._build_initial_card_rows(card_meta, target_struct_name)
+                initial_rows = StructureViewMapper.build_initial_card_rows(
+                    card_meta, self.all_structures, target_struct_name
+                )
                 inputs_map, label_widgets, row_labels_map = self._populate_grid_rows(
                     ui_refs, initial_rows, hist_depth, is_sync_cfg, palette=combined_palette
                 )
@@ -1397,8 +1356,7 @@ class StructuresDisplayView(QWidget):
             )
 
         self.topbar_layout.addStretch()
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 15) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 10) ===
     def _on_card_drag_start(self, card_ui: dict, global_x: int):
         """Визуально выделяет перетаскиваемую карточку при зажатии заголовка."""
         card_ui["frame"].setStyleSheet("""
@@ -1512,405 +1470,6 @@ class StructuresDisplayView(QWidget):
         self.horizontal_layout.addStretch()
         self.collapsed_dock.setVisible(has_collapsed)
 
-    @staticmethod
-    def _parse_values_and_colors(raw_values: dict) -> tuple[dict[int, str], dict[int, str]]:
-        if not isinstance(raw_values, dict):
-            return {}, {}
-        v_map = {}
-        c_map = {}
-        for k, entry in raw_values.items():
-            try:
-                int_k = int(str(k).strip(), 0)
-            except ValueError:
-                continue
-            if isinstance(entry, dict):
-                if "label" in entry and entry["label"] is not None:
-                    v_map[int_k] = str(entry["label"])
-                c_str = str(entry.get("color", "")).strip()
-                if c_str:
-                    c_map[int_k] = c_str
-            else:
-                v_map[int_k] = str(entry)
-        return v_map, c_map
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9 ИЗ 15) ===
-    def _collect_schema_for_structure(
-            self,
-            struct_name: str,
-            visited: set = None
-    ) -> tuple[list[dict], dict[str, list[dict]], dict[str, list[dict]], dict[str, str]]:
-        if visited is None:
-            visited = set()
-        if not struct_name or struct_name in visited or struct_name not in self.all_structures:
-            return [], {}, {}, {}
-        visited.add(struct_name)
-
-        meta = self.all_structures[struct_name]
-        all_fields = []
-        bf_by_parent = {}
-        fields_by_block = {}
-        palette = {}
-
-        def _extract_bitfields(parent_name: str, bf_list: list):
-            res = []
-            for bf in bf_list:
-                if not isinstance(bf, dict):
-                    continue
-                if "Variants" in bf and isinstance(bf["Variants"], dict):
-                    for var_items in bf["Variants"].values():
-                        if isinstance(var_items, list):
-                            res.extend(_extract_bitfields(parent_name, var_items))
-                elif "name" in bf:
-                    w = int(bf.get("width", 1))
-                    v_map, c_map = self._parse_values_and_colors(bf.get("values", {}))
-                    res.append({
-                        "name": str(bf["name"]).strip(),
-                        "type": f"bitfield:{w}",
-                        "values_map": v_map,
-                        "values_colors": c_map,
-                        "color": str(bf.get("color", "")).strip(),
-                        "description": str(bf.get("description", "")).strip()
-                    })
-            if res:
-                bf_by_parent.setdefault(parent_name, []).extend(res)
-            return res
-
-        def _extract_fields_list(f_list: list) -> list[dict]:
-            extracted = []
-            arr_re = re.compile(r"^([^\[\]]+)\[(\d+)\]$")
-            for f in f_list:
-                if not isinstance(f, dict) or "name" not in f:
-                    continue
-                base_name = str(f["name"]).strip()
-                raw_type = str(f.get("type", "uint32_t")).strip()
-                arr_match = arr_re.match(raw_type)
-                if arr_match:
-                    f_type = arr_match.group(1).strip()
-                    arr_count = max(1, int(arr_match.group(2)))
-                    is_arr = True
-                elif "count" in f and int(f["count"]) > 1:
-                    f_type = raw_type
-                    arr_count = int(f["count"])
-                    is_arr = True
-                else:
-                    f_type = raw_type
-                    arr_count = 1
-                    is_arr = False
-
-                v_map, c_map = self._parse_values_and_colors(f.get("values", {}))
-                f_color = str(f.get("color", "")).strip()
-                f_desc = str(f.get("description", "")).strip()
-
-                for elem_idx in range(arr_count):
-                    elem_name = f"{base_name}[{elem_idx}]" if is_arr else base_name
-                    extracted.append({
-                        "name": elem_name,
-                        "type": f_type,
-                        "values_map": v_map,
-                        "values_colors": c_map,
-                        "color": f_color,
-                        "description": f_desc
-                    })
-                    if "bitfields" in f and isinstance(f["bitfields"], list):
-                        _extract_bitfields(elem_name, f["bitfields"])
-            return extracted
-
-        if isinstance(meta.get("fields"), list):
-            all_fields.extend(_extract_fields_list(meta["fields"]))
-        elif isinstance(meta.get("Fields"), list):
-            all_fields.extend(_extract_fields_list(meta["Fields"]))
-
-        blocks_source = meta.get("blocks") if isinstance(meta.get("blocks"), list) else meta.get("Blocks")
-        if isinstance(blocks_source, list):
-            for blk in blocks_source:
-                if not isinstance(blk, dict):
-                    continue
-                b_type = str(blk.get("block_type", "")).lower().strip()
-                b_id = str(blk.get("id", "")).strip()
-                blk_collected = []
-
-                if b_type == "discriminator" and b_id:
-                    d_name = str(blk.get("name") or b_id).strip()
-                    d_type = str(blk.get("type", "uint8_t")).strip()
-                    d_map, d_cmap = self._parse_values_and_colors(blk.get("values", {}))
-                    d_desc = str(blk.get("description", "")).strip()
-                    d_color = str(blk.get("color", "")).strip()
-                    blk_collected.append({
-                        "name": b_id,
-                        "type": d_type,
-                        "values_map": d_map,
-                        "values_colors": d_cmap,
-                        "color": d_color,
-                        "description": d_desc
-                    })
-                    if d_name != b_id:
-                        blk_collected.append({
-                            "name": d_name,
-                            "type": d_type,
-                            "values_map": d_map,
-                            "values_colors": d_cmap,
-                            "color": d_color,
-                            "description": d_desc
-                        })
-                elif b_type in ("fields", "repeat_until_end", "repeat"):
-                    if "ref_struct" in blk:
-                        sub_f, sub_bf, sub_blk, sub_pal = self._collect_schema_for_structure(blk["ref_struct"],
-                                                                                             visited.copy())
-                        blk_collected.extend(sub_f)
-                        palette.update(sub_pal)
-                        for k, v in sub_bf.items():
-                            bf_by_parent.setdefault(k, []).extend(v)
-                        for k, v in sub_blk.items():
-                            fields_by_block.setdefault(k, []).extend(v)
-                    elif isinstance(blk.get("Fields"), list):
-                        blk_collected.extend(_extract_fields_list(blk["Fields"]))
-
-                elif b_type == "switch" and isinstance(blk.get("Variants"), dict):
-                    for var_def in blk["Variants"].values():
-                        if not isinstance(var_def, dict):
-                            continue
-                        if "ref_struct" in var_def:
-                            sub_f, sub_bf, sub_blk, sub_pal = self._collect_schema_for_structure(
-                                var_def["ref_struct"], visited.copy())
-                            blk_collected.extend(sub_f)
-                            palette.update(sub_pal)
-                            for k, v in sub_bf.items():
-                                bf_by_parent.setdefault(k, []).extend(v)
-                            for k, v in sub_blk.items():
-                                fields_by_block.setdefault(k, []).extend(v)
-                        elif isinstance(var_def.get("Fields"), list):
-                            blk_collected.extend(_extract_fields_list(var_def["Fields"]))
-
-                all_fields.extend(blk_collected)
-                if b_id:
-                    fields_by_block.setdefault(b_id, []).extend(blk_collected)
-
-        if isinstance(meta.get("colors"), dict):
-            palette.update(meta["colors"])
-
-        visited.discard(struct_name)
-        return all_fields, bf_by_parent, fields_by_block, palette
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 15) ===
-    @staticmethod
-    def _apply_view_item_override(base_meta: dict, override_meta: dict) -> dict:
-        """Накладывает переопределения из ViewStructures (description, color, values) поверх схемы."""
-        if not isinstance(override_meta, dict) or not override_meta:
-            return base_meta
-
-        merged = dict(base_meta)
-        ov_desc = str(override_meta.get("description") or "").strip()
-        if ov_desc:
-            merged["description"] = ov_desc
-
-        ov_color = str(override_meta.get("color") or "").strip()
-        if ov_color:
-            merged["color"] = ov_color
-
-        if isinstance(override_meta.get("values"), dict):
-            ov_labels, ov_colors = StructuresDisplayView._parse_values_and_colors(override_meta["values"])
-            merged_labels = dict(base_meta.get("values_map", {}))
-            merged_labels.update(ov_labels)
-            merged_colors = dict(base_meta.get("values_colors", {}))
-            merged_colors.update(ov_colors)
-            merged["values_map"] = merged_labels
-            merged["values_colors"] = merged_colors
-
-        return merged
-
-    @staticmethod
-    def _is_name_excluded(field_name: str, exclude_set: set) -> bool:
-        """Проверяет, исключено ли поле напрямую или по базовому имени массива (без индекса [i])."""
-        if not exclude_set:
-            return False
-        if field_name in exclude_set:
-            return True
-        base_name = field_name.split("[", 1)[0]
-        return base_name in exclude_set
-
-    def _build_initial_card_rows(self, card_meta: dict, target_struct_name: str = "") -> list[dict]:
-        all_data = bool(card_meta.get("all_data", False))
-        all_fields, bf_by_parent, fields_by_block = ([], {}, {})
-        if target_struct_name:
-            all_fields, bf_by_parent, fields_by_block, _ = self._collect_schema_for_structure(target_struct_name)
-
-        fields_map = {f["name"]: f for f in all_fields}
-        rows = []
-        seen_keys = set()
-
-        for idx, item in enumerate(card_meta.get("items", [])):
-            if not isinstance(item, dict):
-                continue
-
-            if "field" in item:
-                f_name = str(item["field"]).strip()
-                disp = str(item.get("label") or f_name).strip()
-                f_meta = self._apply_view_item_override(fields_map.get(f_name, {}), item)
-                rk = f"fld_{idx}_{f_name}"
-                if rk not in seen_keys:
-                    seen_keys.add(rk)
-                    rows.append({
-                        "row_key": rk,
-                        "param_name": f_name,
-                        "display_label": disp,
-                        "description": f_meta.get("description", ""),
-                        "color": f_meta.get("color", ""),
-                        "value": None,
-                        "type": f_meta.get("type", "uint32_t"),
-                        "values_map": f_meta.get("values_map", {}),
-                        "values_colors": f_meta.get("values_colors", {}),
-                        "is_bit": str(f_meta.get("type", "")).startswith("bitfield:")
-                    })
-
-            elif all_data and "bitfields_of" in item:
-                parent_name = str(item["bitfields_of"]).strip()
-                exclude_set = set(item.get("exclude", []))
-                overrides_map = item.get("overrides", {}) if isinstance(item.get("overrides"), dict) else {}
-                for bf_raw in bf_by_parent.get(parent_name, []):
-                    bf_name = bf_raw["name"]
-                    if self._is_name_excluded(bf_name, exclude_set):
-                        continue
-                    bf_info = self._apply_view_item_override(bf_raw, overrides_map.get(bf_name, {}))
-                    rk = f"bf_{idx}_{parent_name}_{bf_name}"
-                    if rk not in seen_keys:
-                        seen_keys.add(rk)
-                        rows.append({
-                            "row_key": rk,
-                            "param_name": bf_name,
-                            "display_label": bf_name,
-                            "description": bf_info.get("description", ""),
-                            "color": bf_info.get("color", ""),
-                            "value": None,
-                            "type": bf_info["type"],
-                            "values_map": bf_info.get("values_map", {}),
-                            "values_colors": bf_info.get("values_colors", {}),
-                            "is_bit": True
-                        })
-
-            elif all_data and "block" in item:
-                block_id = str(item["block"]).strip()
-                exclude_set = set(item.get("exclude", []))
-                overrides_map = item.get("overrides", {}) if isinstance(item.get("overrides"), dict) else {}
-                for f_raw in fields_by_block.get(block_id, []):
-                    f_name = f_raw["name"]
-                    if self._is_name_excluded(f_name, exclude_set):
-                        continue
-                    f_info = self._apply_view_item_override(f_raw, overrides_map.get(f_name, {}))
-                    rk = f"blk_{idx}_{block_id}_{f_name}"
-                    if rk not in seen_keys:
-                        seen_keys.add(rk)
-                        rows.append({
-                            "row_key": rk,
-                            "param_name": f_name,
-                            "display_label": f_name,
-                            "description": f_info.get("description", ""),
-                            "color": f_info.get("color", ""),
-                            "value": None,
-                            "type": f_info["type"],
-                            "values_map": f_info.get("values_map", {}),
-                            "values_colors": f_info.get("values_colors", {}),
-                            "is_bit": str(f_info.get("type", "")).startswith("bitfield:")
-                        })
-
-        return rows
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 11 ИЗ 15) ===
-    @staticmethod
-    def _resolve_card_rows_from_data(card_meta: dict, unpacked_data: dict) -> list[dict]:
-        items_dict = unpacked_data.get("items", {})
-        bitfields_dict = unpacked_data.get("bitfields", {})
-        blocks_dict = unpacked_data.get("blocks", {})
-
-        rows = []
-        for idx, item in enumerate(card_meta.get("items", [])):
-            if not isinstance(item, dict):
-                continue
-
-            if "field" in item:
-                f_name = str(item["field"]).strip()
-                if f_name in items_dict:
-                    f_info = StructuresDisplayView._apply_view_item_override(items_dict[f_name], item)
-                    disp = str(item.get("label") or f_info.get("name") or f_name).strip()
-                    rows.append({
-                        "row_key": f"fld_{idx}_{f_name}",
-                        "param_name": f_name,
-                        "display_label": disp,
-                        "description": f_info.get("description", ""),
-                        "color": f_info.get("color", ""),
-                        "value": f_info["value"],
-                        "type": f_info["type"],
-                        "values_map": f_info.get("values_map", {}),
-                        "values_colors": f_info.get("values_colors", {}),
-                        "is_bit": str(f_info.get("type", "")).startswith("bitfield:")
-                    })
-
-            elif "bitfields_of" in item:
-                parent_name = str(item["bitfields_of"]).strip()
-                exclude_set = set(item.get("exclude", []))
-                overrides_map = item.get("overrides", {}) if isinstance(item.get("overrides"), dict) else {}
-                if parent_name in bitfields_dict:
-                    for bf_raw in bitfields_dict[parent_name]:
-                        bf_name = bf_raw["name"]
-                        if StructuresDisplayView._is_name_excluded(bf_name, exclude_set):
-                            continue
-                        bf_info = StructuresDisplayView._apply_view_item_override(
-                            bf_raw, overrides_map.get(bf_name, {})
-                        )
-                        rows.append({
-                            "row_key": f"bf_{idx}_{parent_name}_{bf_name}",
-                            "param_name": bf_name,
-                            "display_label": bf_name,
-                            "description": bf_info.get("description", ""),
-                            "color": bf_info.get("color", ""),
-                            "value": bf_info["value"],
-                            "type": bf_info["type"],
-                            "values_map": bf_info.get("values_map", {}),
-                            "values_colors": bf_info.get("values_colors", {}),
-                            "is_bit": True
-                        })
-
-            elif "block" in item:
-                block_id = str(item["block"]).strip()
-                exclude_set = set(item.get("exclude", []))
-                overrides_map = item.get("overrides", {}) if isinstance(item.get("overrides"), dict) else {}
-                if block_id in blocks_dict:
-                    for f_raw in blocks_dict[block_id].get("fields", []):
-                        f_name = f_raw["name"]
-                        if StructuresDisplayView._is_name_excluded(f_name, exclude_set):
-                            continue
-                        f_info = StructuresDisplayView._apply_view_item_override(
-                            f_raw, overrides_map.get(f_name, {})
-                        )
-                        rows.append({
-                            "row_key": f"blk_{idx}_{block_id}_{f_name}",
-                            "param_name": f_name,
-                            "display_label": f_name,
-                            "description": f_info.get("description", ""),
-                            "color": f_info.get("color", ""),
-                            "value": f_info["value"],
-                            "type": f_info["type"],
-                            "values_map": f_info.get("values_map", {}),
-                            "values_colors": f_info.get("values_colors", {}),
-                            "is_bit": str(f_info.get("type", "")).startswith("bitfield:")
-                        })
-
-        return rows
-
-    @staticmethod
-    def _resolve_card_repeat_entries(card_meta: dict, unpacked_data: dict) -> list[dict]:
-        """Извлекает данные всех repeat_block, привязанных к карточке."""
-        repeat_dict = unpacked_data.get("repeat_blocks", {})
-        result = []
-        for item in card_meta.get("items", []):
-            if not isinstance(item, dict) or "repeat_block" not in item:
-                continue
-            block_id = str(item["repeat_block"]).strip()
-            if block_id in repeat_dict:
-                blk_data = repeat_dict[block_id]
-                result.append({
-                    "block_id": block_id,
-                    "records": blk_data.get("records", []),
-                    "trailing_bytes": int(blk_data.get("trailing_bytes", 0))
-                })
-        return result
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 12 ИЗ 15) ===
     def _adjust_window_size(self):
         expanded_widths = []
         for card_ui in self._ordered_cards:
@@ -2031,7 +1590,9 @@ class StructuresDisplayView(QWidget):
 
         view_meta = self.view_definitions.get(view_name, {})
         target_struct_name = view_meta.get("target_structure") or view_name
-        reset_rows = self._build_initial_card_rows(card_ui["meta"], target_struct_name)
+        reset_rows = StructureViewMapper.build_initial_card_rows(
+            card_ui["meta"], self.all_structures, target_struct_name
+        )
 
         depth = card_ui.get("history_depth", 1)
         sync_enabled = bool(card_ui.get("sync_history", False))
@@ -2050,14 +1611,7 @@ class StructuresDisplayView(QWidget):
         card_ui["last_rows"] = reset_rows
 
         self._render_card_values(view_name, card_ui)
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 13 ИЗ 15) ===
-    @staticmethod
-    def _get_card_branch_key(card_meta: dict, rows: list[dict]) -> tuple:
-        has_block = any(isinstance(it, dict) and "block" in it for it in card_meta.get("items", []))
-        if has_block:
-            return tuple(r["row_key"] for r in rows)
-        return ("default",)
-
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9 ИЗ 10) ===
     def _refresh_topbar(self, view_name: str):
         tb_map = self.topbar_registry.get(view_name, {})
         for src_key, entry in tb_map.items():
@@ -2065,45 +1619,10 @@ class StructuresDisplayView(QWidget):
             if not info:
                 continue
             item_fmt = entry.get("format", "hex")
-            val_str = self._format_value(info["value"], info["type"], item_fmt)
+            val_str = StructureViewMapper.format_value(info["value"], info["type"], item_fmt)
             matched = info.get("matched_label", "")
             suffix = f" ({matched})" if matched else ""
             entry["label_widget"].setText(f"{entry['title']}: {val_str}{suffix}")
-
-    def _format_repeat_history_text(self, frames: list[dict], fmt_type: str, exclude_set: set) -> str:
-        """Форматирует историю пакетов повторяющегося блока в многострочный текст."""
-        if not frames:
-            return ""
-        packet_blocks = []
-        for frame in frames:
-            lines = []
-            ts = frame.get("timestamp", "")
-            if ts:
-                lines.append(f"[{ts}]")
-            for rec in frame.get("records", []):
-                parts = []
-                for f_info in rec.get("fields", []):
-                    f_name = f_info.get("name", "")
-                    if self._is_name_excluded(f_name, exclude_set):
-                        continue
-                    val_str = self._format_value(
-                        f_info.get("value"),
-                        f_info.get("type", "uint32_t"),
-                        fmt_type,
-                        f_info.get("values_map", {})
-                    )
-                    parts.append(f"{f_name}: {val_str}")
-                if parts:
-                    lines.append(", ".join(parts))
-
-            trailing = int(frame.get("trailing_bytes", 0))
-            if trailing > 0:
-                lines.append(f"В пакете осталось {trailing} байт")
-
-            if lines:
-                packet_blocks.append("\n".join(lines))
-
-        return "\n────────────────────\n".join(packet_blocks)
 
     def _render_card_values(self, view_name: str, card_ui: dict) -> bool:
         fmt_type = card_ui.get("format", "dec")
@@ -2112,11 +1631,11 @@ class StructuresDisplayView(QWidget):
         row_labels_map = card_ui.get("row_labels_map", {})
         palette = card_ui.get("colors_palette")
         card_meta = card_ui["meta"]
-        is_accumulating = self._is_sync_history_relevant(card_meta)
+        is_accumulating = StructureViewMapper.is_sync_history_relevant(card_meta)
         sync_history = bool(card_ui.get("sync_history", False))
         card_idx = card_ui.get("card_idx", 0)
         last_rows = card_ui.get("last_rows", [])
-        branch_key = self._get_card_branch_key(card_meta, last_rows)
+        branch_key = StructureViewMapper.get_card_branch_key(card_meta, last_rows)
 
         for r_info in last_rows:
             r_key = r_info["row_key"]
@@ -2143,12 +1662,12 @@ class StructuresDisplayView(QWidget):
             if lbl_widget is not None:
                 lbl_widget._base_text = r_info["display_label"]
                 lbl_widget.set_description(r_info.get("description", ""))
-                eff_color = self._resolve_effective_row_color(r_info, current_val, palette)
+                eff_color = StructureViewMapper.resolve_effective_row_color(r_info, current_val, palette)
                 lbl_widget.apply_background_color(eff_color)
 
             for col_idx, edit_widget in enumerate(edits_list):
                 if col_idx < len(hist_values) and hist_values[col_idx] is not None:
-                    formatted = self._format_value(
+                    formatted = StructureViewMapper.format_value(
                         hist_values[col_idx],
                         r_info["type"],
                         fmt_type,
@@ -2167,75 +1686,13 @@ class StructuresDisplayView(QWidget):
                 if self.history_model else rw.get("last_frames", [])
             )
             rw["last_frames"] = frames
-            txt = self._format_repeat_history_text(frames, fmt_type, rw["exclude_set"])
+            txt = StructureViewMapper.format_repeat_history_text(frames, fmt_type, rw["exclude_set"])
             if rw["text_edit"].toPlainText() != txt:
                 rw["text_edit"].setPlainText(txt)
             self._update_repeat_widget_height(rw)
 
         return res
-
-    @staticmethod
-    def _to_signed_int(value: int, f_type: str) -> int:
-        f_type_clean = str(f_type).lower().strip()
-        is_unsigned = ("unsigned" in f_type_clean) or ("uint" in f_type_clean) or (":" in f_type_clean)
-        if is_unsigned:
-            return value
-        if "int8" in f_type_clean or "char" in f_type_clean:
-            return value if value < 128 else value - 256
-        if "int16" in f_type_clean or "short" in f_type_clean:
-            return value if value < 32768 else value - 65536
-        if "int32" in f_type_clean or f_type_clean in ("int", "long"):
-            return value if value < 2147483648 else value - 4294967296
-        if "int64" in f_type_clean or "long long" in f_type_clean:
-            return value if value < 9223372036854775808 else value - 18446744073709551616
-        return value
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 14 ИЗ 15) ===
-    @staticmethod
-    def _format_value(value, f_type: str, fmt: str, values_map: dict = None) -> str:
-        if isinstance(value, float):
-            return f"{value:.4f}"
-        if not isinstance(value, int):
-            return str(value)
-
-        f_type_clean = str(f_type).lower().strip()
-        if ":" in f_type_clean:
-            try:
-                bit_len = int(f_type_clean.split(":")[1])
-            except Exception:
-                bit_len = 8
-        else:
-            if "8" in f_type_clean or "char" in f_type_clean:
-                bit_len = 8
-            elif "16" in f_type_clean or "short" in f_type_clean:
-                bit_len = 16
-            elif "64" in f_type_clean or "long long" in f_type_clean:
-                bit_len = 64
-            else:
-                bit_len = 32
-
-        if fmt == "hex":
-            if bit_len <= 8:
-                return f"0x{value & 0xFF:02X}"
-            if bit_len <= 16:
-                return f"0x{value & 0xFFFF:04X}"
-            if bit_len <= 32:
-                return f"0x{value & 0xFFFFFFFF:08X}"
-            return f"0x{value & 0xFFFFFFFFFFFFFFFF:016X}"
-
-        if fmt == "bin":
-            if bit_len <= 8:
-                return f"0b{value & ((1 << bit_len) - 1):0{bit_len}b}"
-            if bit_len <= 16:
-                v = value & 0xFFFF
-                return f"0b{v >> 8:08b}_{v & 0xFF:08b}"
-            v = value & 0xFFFFFFFF
-            return f"0b{v >> 24:08b}_{v >> 16 & 0xFF:08b}_{v >> 8 & 0xFF:08b}_{v & 0xFF:08b}"
-
-        dec_val = StructuresDisplayView._to_signed_int(value, f_type_clean)
-        if values_map and dec_val in values_map:
-            return f"{dec_val} ({values_map[dec_val]})"
-        return str(dec_val)
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 15 ИЗ 15 — КОНЕЦ ФАЙЛА) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 10 — КОНЕЦ ФАЙЛА) ===
     def _record_card_telemetry_log_line(self, card_ui: dict, effective_rows: list[dict]):
         """Записывает строку времени и значений карточки в открытый текстовый лог."""
         if not card_ui.get("is_logging") or not card_ui.get("log_file_path"):
@@ -2258,7 +1715,7 @@ class StructuresDisplayView(QWidget):
             hdr = " ".join(str(r_info.get("display_label") or r_info.get("param_name", "")).splitlines()).strip()
             val = r_info.get("value")
             if val is not None:
-                raw_formatted = self._format_value(
+                raw_formatted = StructureViewMapper.format_value(
                     val, r_info["type"], fmt_type, r_info.get("values_map", {})
                 )
                 row_by_header[hdr] = " ".join(str(raw_formatted).splitlines()).strip()
@@ -2294,12 +1751,12 @@ class StructuresDisplayView(QWidget):
             card_meta = card_ui["meta"]
             show_mode = card_ui["show_mode"]
             is_persistent = bool(card_meta.get("persistent", False))
-            is_accumulating = self._is_sync_history_relevant(card_meta)
+            is_accumulating = StructureViewMapper.is_sync_history_relevant(card_meta)
             depth = card_ui.get("history_depth", 1)
             card_idx = card_ui.get("card_idx", 0)
 
-            new_rows = self._resolve_card_rows_from_data(card_meta, unpacked_data)
-            repeat_entries = self._resolve_card_repeat_entries(card_meta, unpacked_data)
+            new_rows = StructureViewMapper.resolve_card_rows_from_data(card_meta, unpacked_data)
+            repeat_entries = StructureViewMapper.resolve_card_repeat_entries(card_meta, unpacked_data)
             has_data = len(new_rows) > 0 or len(repeat_entries) > 0
 
             if show_mode == "on_data" and not is_persistent:
@@ -2332,7 +1789,7 @@ class StructuresDisplayView(QWidget):
                 else:
                     effective_rows = new_rows
                     if self.history_model:
-                        branch_key = self._get_card_branch_key(card_meta, new_rows)
+                        branch_key = StructureViewMapper.get_card_branch_key(card_meta, new_rows)
                         values_by_param = {r["param_name"]: r["value"] for r in new_rows}
                         self.history_model.record_dynamic_frame(view_name, card_idx, values_by_param, branch_key=branch_key)
 
