@@ -72,7 +72,7 @@ class StructuresDisplayController(QObject):
         if not isinstance(config, dict):
             return None
 
-        active_mappings = config.get("mappings", {})
+        active_mappings = self.cmd_view_manager.normalize_mappings(config.get("mappings", {}))
 
         target_cmd_name = None
         if sent_cmd_name and sent_cmd_name in active_mappings:

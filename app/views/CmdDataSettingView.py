@@ -100,7 +100,7 @@ class CmdDataSettingView(QDialog):
 # === ФАЙЛ: app/views/CmdDataSettingView.py (ЧАСТЬ 3 ИЗ 5) ===
     def _populate_table_data(self, saved_commands: list[str], current_config: dict):
         self.table.setRowCount(len(saved_commands))
-        active_mappings = current_config.get("mappings", {})
+        active_mappings = CmdViewManager.normalize_mappings(current_config.get("mappings", {}))
 
         for row, cmd_name in enumerate(saved_commands):
             cmd_item = QTableWidgetItem(cmd_name)
@@ -151,7 +151,8 @@ class CmdDataSettingView(QDialog):
             view_id = combo.currentData() if combo else None
             if view_id:
                 mappings_result[cmd_name] = view_id
-        return {"mappings": mappings_result}
+        return {"mappings": CmdViewManager.serialize_mappings(mappings_result)}
+
 # === ФАЙЛ: app/views/CmdDataSettingView.py (ЧАСТЬ 4 ИЗ 5) ===
     def _handle_create_binary_structure_clicked(self):
         """Обработчик нажатия кнопки 'Создать структуру данных' (папка Structures/)."""

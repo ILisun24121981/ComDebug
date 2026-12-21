@@ -1,9 +1,15 @@
 {
   "DefaultView": "Telesystem_debug",
   "Telesystem_debug": {
-    "mappings": {
-      "Get_Status": "Status_V2",
-      "Get_tech_param_V2": "PacketTechParam_V2_gamma16"
-    }
+    "mappings": [
+      {
+        "CmdPattern": "Get_Status",
+        "ViewStructure": "Status_V2"
+      },
+      {
+        "CmdPattern": "Get_tech_param_V2",
+        "ViewStructure": "PacketTechParam_V2_gamma16"
+      }
+    ]
   }
 }

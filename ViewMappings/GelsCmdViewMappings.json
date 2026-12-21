@@ -1,43 +1,71 @@
 {
   "DefaultView": "Shock_debug",
   "FSK_RX_and_Telesystem_debug": {
-    "mappings": {
-      "Get_status_V2": "Status_V2",
-      "Get_TechV2": "PacketTechParam_V2_gamma16",
-      "RX_debug": "FSK_RX_debug"
-    }
+    "mappings": [
+      {
+        "CmdPattern": "Get_status_V2",
+        "ViewStructure": "Status_V2"
+      },
+      {
+        "CmdPattern": "Get_TechV2",
+        "ViewStructure": "PacketTechParam_V2_gamma16"
+      },
+      {
+        "CmdPattern": "RX_debug",
+        "ViewStructure": "FSK_RX_debug"
+      }
+    ]
   },
   "FSK_RX_debug": {
     "mappings": {
-      "RX_debug": "FSK_RX_debug"
+      "CmdPattern": "RX_debug",
+      "ViewStructure": "FSK_RX_debug"
     }
   },
   "FSK_TX_debug": {
     "mappings": {
-      "TX_debug": "FSK_TX_debug"
+      "CmdPattern": "TX_debug",
+      "ViewStructure": "FSK_TX_debug"
     }
   },
   "MemTest_CurRemapInfo": {
     "mappings": {
-      "MemTest_Get_CurRemapInfo": "CurRemaptableInfo"
+      "CmdPattern": "MemTest_Get_CurRemapInfo",
+      "ViewStructure": "CurRemaptableInfo"
     }
   },
   "MemTest_DiagReport": {
     "mappings": {
-      "MemTest_Get_DiagReport": "MemoryTestReport"
+      "CmdPattern": "MemTest_Get_DiagReport",
+      "ViewStructure": "MemoryTestReport"
     }
   },
   "Shock_debug": {
-    "mappings": {
-      "Shock_get_ShockParams": "DebugShockParams",
-      "Shock_get_Work_info": "DebugShockWorkInfo",
-      "TX_debug": "FSK_TX_debug"
-    }
+    "mappings": [
+      {
+        "CmdPattern": "Shock_get_ShockParams",
+        "ViewStructure": "DebugShockParams"
+      },
+      {
+        "CmdPattern": "Shock_get_Work_info",
+        "ViewStructure": "DebugShockWorkInfo"
+      },
+      {
+        "CmdPattern": "TX_debug",
+        "ViewStructure": "FSK_TX_debug"
+      }
+    ]
   },
   "Telesystem_debug": {
-    "mappings": {
-      "Get_status_V2": "Status_V2",
-      "Get_TechV2": "PacketTechParam_V2_gamma16"
-    }
+    "mappings": [
+      {
+        "CmdPattern": "Get_status_V2",
+        "ViewStructure": "Status_V2"
+      },
+      {
+        "CmdPattern": "Get_TechV2",
+        "ViewStructure": "PacketTechParam_V2_gamma16"
+      }
+    ]
   }
 }

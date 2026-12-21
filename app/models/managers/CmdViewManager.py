@@ -5,7 +5,6 @@ import sys
 import re
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
-
 class CmdViewManager:
     """
     Модель управления картой соответствий команд, бинарными структурами (Structures/)
@@ -34,6 +33,52 @@ class CmdViewManager:
         self._views_cache: dict | None = None
         self._mappings_cache: dict[str, dict] = {}
         self._reported_errors: set[str] = set()
+
+    @staticmethod
+    def normalize_mappings(raw_mappings) -> dict[str, str]:
+        """
+        Приводит секцию 'mappings' любого формата к словарю {CmdPattern: ViewStructure}:
+        - одиночный объект: {"CmdPattern": "...", "ViewStructure": "..."}
+        - список объектов: [{"CmdPattern": "...", "ViewStructure": "..."}, ...]
+        - устаревший словарь: {"CmdName": "ViewName", ...}
+        """
+        result: dict[str, str] = {}
+        if isinstance(raw_mappings, dict):
+            if "CmdPattern" in raw_mappings and "ViewStructure" in raw_mappings:
+                cmd = str(raw_mappings.get("CmdPattern") or "").strip()
+                view = str(raw_mappings.get("ViewStructure") or "").strip()
+                if cmd and view:
+                    result[cmd] = view
+            else:
+                for cmd, view in raw_mappings.items():
+                    cmd_s = str(cmd or "").strip()
+                    view_s = str(view or "").strip()
+                    if cmd_s and view_s:
+                        result[cmd_s] = view_s
+        elif isinstance(raw_mappings, list):
+            for entry in raw_mappings:
+                if isinstance(entry, dict):
+                    cmd = str(entry.get("CmdPattern") or "").strip()
+                    view = str(entry.get("ViewStructure") or "").strip()
+                    if cmd and view:
+                        result[cmd] = view
+        return result
+
+    @staticmethod
+    def serialize_mappings(mappings_dict: dict[str, str]) -> dict | list:
+        """
+        Формирует человекочитаемую структуру секции 'mappings' для записи в JSON:
+        - если 1 привязка -> {"CmdPattern": "...", "ViewStructure": "..."}
+        - если 0 или >1 привязок -> [{"CmdPattern": "...", "ViewStructure": "..."}, ...]
+        """
+        items = [
+            {"CmdPattern": str(cmd).strip(), "ViewStructure": str(view).strip()}
+            for cmd, view in mappings_dict.items()
+            if str(cmd).strip() and str(view).strip()
+        ]
+        if len(items) == 1:
+            return items[0]
+        return items
 
     def invalidate_cache(self):
         """Сбрасывает кеш в оперативной памяти и список показанных ошибок."""
@@ -182,7 +227,11 @@ class CmdViewManager:
         if data is None:
             return None
         val = data.get(name, {})
-        return val if isinstance(val, dict) else {}
+        if not isinstance(val, dict):
+            return {}
+        cfg = dict(val)
+        cfg["mappings"] = self.normalize_mappings(val.get("mappings", {}))
+        return cfg
 
     def get_last_selected_pattern(self, protocol_name: str) -> str:
         """Возвращает имя последнего использованного шаблона отображения (DefaultView)."""
@@ -233,7 +282,10 @@ class CmdViewManager:
         if existing is None:
             return False
         data = dict(existing)
-        data[name] = config
+        cfg_to_save = dict(config) if isinstance(config, dict) else {}
+        norm_map = self.normalize_mappings(cfg_to_save.get("mappings", {}))
+        cfg_to_save["mappings"] = self.serialize_mappings(norm_map)
+        data[name] = cfg_to_save
         sorted_data = self._sort_patterns_dict(data)
         if self._write_file(protocol_name, sorted_data):
             self._mappings_cache[protocol_name] = sorted_data
@@ -252,115 +304,6 @@ class CmdViewManager:
                 del data[name]
         if data.get(self.DEFAULT_VIEW_KEY) in names:
             del data[self.DEFAULT_VIEW_KEY]
-        sorted_data = self._sort_patterns_dict(data)
-        if self._write_file(protocol_name, sorted_data):
-            self._mappings_cache[protocol_name] = sorted_data
-            return True
-        return False
-
-    def generate_next_default_name(self, protocol_name: str) -> str:
-        names = self.load_pattern_names(protocol_name)
-        if not names:
-            return "Temp1"
-
-        max_num = 0
-        pattern = re.compile(r"^Temp(\d+)$", re.IGNORECASE)
-        for name in names:
-            match = pattern.match(name.strip())
-            if match:
-                num = int(match.group(1))
-                if num > max_num:
-                    max_num = num
-
-        return "Temp1" if max_num == 0 else f"Temp{max_num + 1}"
-
-    def _read_file(self, protocol_name: str, force_reload: bool = False) -> dict | None:
-        if not protocol_name:
-            return {}
-        if protocol_name in self._mappings_cache and not force_reload:
-            return self._mappings_cache[protocol_name]
-
-        file_path = self._get_file_path(protocol_name)
-        if not file_path.exists():
-            self._mappings_cache[protocol_name] = {}
-            return {}
-        try:
-            with open(file_path, "r", encoding="utf-8") as f:
-                loaded = json.load(f)
-                self._mappings_cache[protocol_name] = loaded
-                return loaded
-        except Exception as e:
-            self._mappings_cache.pop(protocol_name, None)
-            self._notify_json_syntax_error(file_path, e)
-            return None
-
-    def _write_file(self, protocol_name: str, data: dict) -> bool:
-        file_path = self._get_file_path(protocol_name)
-        try:
-            with open(file_path, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-            return True
-        except Exception:
-            return False
-
-    def _generate_next_name_in_dir(self, target_dir: pathlib.Path, prefix: str = "Temp") -> str:
-        if not target_dir.exists():
-            return f"{prefix}1"
-
-        max_num = 0
-        pattern = re.compile(rf"^{re.escape(prefix)}(\d+)$", re.IGNORECASE)
-        for file_path in target_dir.glob("*.json"):
-            match = pattern.match(file_path.stem.strip())
-            if match:
-                num = int(match.group(1))
-                if num > max_num:
-                    max_num = num
-
-        return f"{prefix}1" if max_num == 0 else f"{prefix}{max_num + 1}"
-
-    def generate_next_binary_struct_default_name(self) -> str:
-        return self._generate_next_name_in_dir(self.structures_dir, prefix="Struct")
-
-    def generate_next_struct_default_name(self) -> str:
-        return self._generate_next_name_in_dir(self.view_structs_dir, prefix="View")
-
-    @staticmethod
-    def _reveal_file_in_explorer(file_path: pathlib.Path):
-        import os
-        import subprocess
-        normalized_path = os.path.abspath(str(file_path))
-        if os.name == 'nt':
-            subprocess.Popen(f'explorer /select,"{normalized_path}"')
-        else:
-            subprocess.Popen(['xdg-open', os.path.dirname(normalized_path)])
-
-    # === ФАЙЛ: app/models/CmdViewManager.py (ЧАСТЬ 2 ИЗ 4) ===
-    def save_pattern(self, protocol_name: str, name: str, config: dict) -> bool:
-        if not protocol_name or not name:
-            return False
-        existing = self._read_file(protocol_name)
-        if existing is None:
-            return False
-        data = dict(existing)
-        data[name] = config
-        sorted_data = self._sort_patterns_dict(data)
-        if self._write_file(protocol_name, sorted_data):
-            self._mappings_cache[protocol_name] = sorted_data
-            return True
-        return False
-
-    def delete_patterns(self, protocol_name: str, names: list[str]) -> bool:
-        if not protocol_name or not names:
-            return False
-        existing = self._read_file(protocol_name)
-        if existing is None:
-            return False
-        data = dict(existing)
-        for name in names:
-            if name in data:
-                del data[name]
-        if data.get(self.LAST_SELECTED_KEY) in names:
-            del data[self.LAST_SELECTED_KEY]
         sorted_data = self._sort_patterns_dict(data)
         if self._write_file(protocol_name, sorted_data):
             self._mappings_cache[protocol_name] = sorted_data

@@ -216,7 +216,7 @@ class SetCmdDataViewController(QObject):
 
         is_unsaved = self.view.radio_new.isChecked() or self.view.input_pattern_name.isVisible()
         if is_unsaved:
-            active_mappings = self.temp_in_memory_config.get("mappings", {})
+            active_mappings = CmdViewManager.normalize_mappings(self.temp_in_memory_config.get("mappings", {}))
         else:
             pattern_name = self.view.combo_patterns.currentText()
             if not pattern_name:
@@ -224,7 +224,7 @@ class SetCmdDataViewController(QObject):
             cfg = self.cmd_view_manager.load_pattern_config(self.active_protocol, pattern_name, force_reload=True)
             if cfg is None:
                 return
-            active_mappings = cfg.get("mappings", {})
+            active_mappings = CmdViewManager.normalize_mappings(cfg.get("mappings", {}))
             self.cmd_view_manager.save_last_selected_pattern(self.active_protocol, pattern_name)
 
         view_definitions = self.cmd_view_manager.load_available_view_structures(force_reload=True)
@@ -257,3 +257,4 @@ class SetCmdDataViewController(QObject):
         dialog.destroyed.connect(self._on_display_dialog_destroyed)
         self.display_math_controller.set_active_display_dialog(dialog)
         dialog.show()
+
