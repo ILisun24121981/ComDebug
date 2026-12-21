@@ -1,5 +1,5 @@
 {
-  "DefaultView": "FSK_RX_debug",
+  "DefaultView": "Shock_debug",
   "FSK_RX_and_Telesystem_debug": {
     "mappings": {
       "Get_status_V2": "Status_V2",

@@ -638,8 +638,8 @@ class StructuresDisplayView(QDialog):
         self.unsaved_label.setVisible(is_unsaved)
         main_layout.addWidget(self.unsaved_label)
 
-        self._adjust_window_size()
         self._relayout_cards()
+        self._adjust_window_size()
 
     @staticmethod
     def _resolve_window_title(active_mappings: dict, view_definitions: dict) -> str:
@@ -830,6 +830,7 @@ class StructuresDisplayView(QDialog):
         title_text: str,
         on_collapse_toggled,
         on_menu_requested,
+        on_expand_history_toggled,
         on_manual_resized
     ) -> tuple[QFrame, DraggableCardTitleLabel, dict]:
         btn_style = (
@@ -881,6 +882,17 @@ class StructuresDisplayView(QDialog):
             "QPushButton:hover { background-color: #D0E6EE; border-color: #1D6477; }"
         )
         header_layout.addWidget(btn_menu)
+
+        btn_expand_hist = QPushButton("▢")
+        btn_expand_hist.setFixedSize(22, 22)
+        btn_expand_hist.setToolTip("Развернуть историю карточки на всю ширину")
+        btn_expand_hist.setStyleSheet(
+            "QPushButton { border: 1px solid #B0C4CE; border-radius: 2px; background-color: #E6F2F7; "
+            "color: #1D6477; font-weight: bold; font-size: 12px; padding: 0px; }"
+            "QPushButton:hover { background-color: #D0E6EE; border-color: #1D6477; }"
+        )
+        btn_expand_hist.setVisible(False)
+        header_layout.addWidget(btn_expand_hist)
 
         title_lbl = DraggableCardTitleLabel(title_text)
         title_lbl.setStyleSheet("color: #1D6477; font-size: 12px; font-weight: bold;")
@@ -974,6 +986,7 @@ class StructuresDisplayView(QDialog):
 
         ui_refs = {
             "collapsed_tab": collapsed_tab,
+            "btn_expand_hist": btn_expand_hist,
             "resize_grip": resize_grip,
             "fixed_widget": fixed_widget,
             "fixed_grid": fixed_grid,
@@ -986,6 +999,7 @@ class StructuresDisplayView(QDialog):
         btn_collapse.clicked.connect(on_collapse_toggled)
         btn_expand.clicked.connect(on_collapse_toggled)
         btn_menu.clicked.connect(lambda checked=False: on_menu_requested(btn_menu))
+        btn_expand_hist.clicked.connect(on_expand_history_toggled)
 
         return frame, title_lbl, ui_refs
 
@@ -997,7 +1011,6 @@ class StructuresDisplayView(QDialog):
             or card_meta.get("all_data", False)
             or card_meta.get("keep_rows", False)
         )
-
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 17) ===
     def _open_card_settings_menu(self, view_name: str, card_idx: int, anchor_btn: QPushButton):
@@ -1207,11 +1220,25 @@ class StructuresDisplayView(QDialog):
         val_metrics = QFontMetrics(QFont("monospace", 9))
         return max(candidates, key=lambda s: self._max_line_advance(val_metrics, s))
 
+    def _get_screen_available_width(self) -> int:
+        """Возвращает доступную рабочую ширину текущего монитора."""
+        screen = self.screen() or (self.parent().screen() if self.parent() else None)
+        if screen is not None:
+            return max(400, int(screen.availableGeometry().width()))
+        return 1600
+
+    def _get_window_chrome_overhead_width(self) -> int:
+        """Считает суммарную ширину отступов окна, левой панели свернутых карточек и рамок."""
+        dock_w = self.collapsed_dock.width() + 8 if self.collapsed_dock.isVisible() else 0
+        return 36 + dock_w
+
     def _reset_card_manual_width(self, card_ui: dict):
         card_ui["manual_card_width"] = None
+        card_ui["history_expanded"] = False
         card_ui["max_seen_lbl_w"] = self.MIN_LABEL_WIDTH
         card_ui["max_seen_val_w"] = self.MIN_VAL_WIDTH
         self._recalculate_card_widths(card_ui)
+        self._sync_window_width_on_history_change()
 
     def _handle_card_manual_resize(self, view_name: str, card_idx: int, delta_px: int):
         cards_list = self.cards_registry.get(view_name, [])
@@ -1231,12 +1258,14 @@ class StructuresDisplayView(QDialog):
         new_w = max(min_allowed_w, curr_w + delta_px)
         card_ui["manual_card_width"] = new_w
         self._recalculate_card_widths(card_ui)
+        self._sync_window_width_on_history_change()
 
-    def _recalculate_card_widths(self, card_ui: dict) -> bool:
+    def _recalculate_card_widths(self, card_ui: dict, cap_to_viewport: bool = False) -> bool:
         frame = card_ui["frame"]
         ui = card_ui["ui_refs"]
         depth = max(1, int(card_ui.get("history_depth", 1)))
         hist_cols = max(0, depth - 1)
+        is_hist_expanded = bool(card_ui.get("history_expanded", False))
         fmt_type = card_ui.get("format", "dec")
         sync_history = bool(card_ui.get("sync_history", False))
         lbl_widgets = card_ui.get("label_widgets", [])
@@ -1245,6 +1274,18 @@ class StructuresDisplayView(QDialog):
         last_rows = card_ui.get("last_rows", [])
         repeat_widgets = card_ui.get("repeat_widgets", [])
         has_repeat = len(repeat_widgets) > 0
+
+        # Кнопка разворачивания истории (квадратик в стиле Windows) видна только при истории > 1 элемента
+        btn_expand_hist = ui.get("btn_expand_hist")
+        if btn_expand_hist is not None:
+            can_expand = hist_cols > 1 and bool(last_rows)
+            btn_expand_hist.setVisible(can_expand)
+            if is_hist_expanded and can_expand:
+                btn_expand_hist.setText("❐")
+                btn_expand_hist.setToolTip("Вернуть компактную ширину истории карточки")
+            else:
+                btn_expand_hist.setText("▢")
+                btn_expand_hist.setToolTip("Развернуть историю карточки на всю длину")
 
         lbl_metrics = QFontMetrics(QFont("Segoe UI", 9, QFont.Weight.Bold))
         val_metrics = QFontMetrics(QFont("monospace", 9))
@@ -1292,14 +1333,35 @@ class StructuresDisplayView(QDialog):
                     edit.setFixedHeight(target_row_h)
 
         plain_title = f"{card_ui['base_label'].upper()} ● REC" if card_ui.get("is_logging") else card_ui["base_label"].upper()
-        title_min_w = lbl_metrics.horizontalAdvance(plain_title) + 76
+        extra_btn_w = 26 if (btn_expand_hist is not None and btn_expand_hist.isVisible()) else 0
+        title_min_w = lbl_metrics.horizontalAdvance(plain_title) + 76 + extra_btn_w
+
         fixed_part_w = max_lbl_w + self.GRID_SPACING + max_val_w
         hist_content_w = hist_cols * max_val_w + max(0, hist_cols - 1) * self.GRID_SPACING
-        total_grid_w = fixed_part_w + (self.GRID_SPACING + hist_content_w if hist_cols > 0 else 0)
+
+        # В обычном режиме без скролла отображаем не более 1 элемента истории;
+        # при нажатой кнопке расширения (is_hist_expanded) разворачиваем все hist_cols элементов.
+        visible_hist_cols = hist_cols if is_hist_expanded else min(1, hist_cols)
+        visible_hist_w = (
+            visible_hist_cols * max_val_w + max(0, visible_hist_cols - 1) * self.GRID_SPACING
+            if visible_hist_cols > 0 else 0
+        )
+        total_grid_w = fixed_part_w + (self.GRID_SPACING + visible_hist_w if visible_hist_cols > 0 else 0)
         auto_card_w = max(self.MIN_CARD_WIDTH, title_min_w, total_grid_w + self.CARD_MARGINS_WIDTH)
 
         manual_w = card_ui.get("manual_card_width")
         new_card_w = manual_w if manual_w is not None else auto_card_w
+
+        if cap_to_viewport and manual_w is None and hist_cols > 0:
+            max_screen_w = self._get_screen_available_width()
+            overhead_w = self._get_window_chrome_overhead_width()
+            max_viewport_card_w = max(
+                self.MIN_CARD_WIDTH,
+                fixed_part_w + self.CARD_MARGINS_WIDTH + 24,
+                max_screen_w - overhead_w - 12
+            )
+            if new_card_w > max_viewport_card_w:
+                new_card_w = max_viewport_card_w
 
         if hist_cols == 0 or not last_rows:
             ui["hist_scroll"].setVisible(False)
@@ -1347,6 +1409,41 @@ class StructuresDisplayView(QDialog):
             return True
         return False
 
+    def _sync_window_width_on_history_change(self, changed_card_ui: dict = None):
+        """
+        Синхронизирует ширину главного окна при изменении истории или составе карточек:
+        - Пока суммарная ширина карточек меньше ширины монитора — расширяет окно под карточки.
+        - Если окно уже уперлось в ширину монитора — ограничивает его шириной монитора (появляется нижняя полоса прокрутки).
+        """
+        max_screen_w = self._get_screen_available_width()
+        overhead_w = self._get_window_chrome_overhead_width()
+        spacing = self.horizontal_layout.spacing()
+
+        expanded_cards = [
+            c for c in self._ordered_cards
+            if c.get("visible", True)
+            and c.get("has_active_data", True)
+            and not c.get("collapsed", False)
+        ]
+
+        if not expanded_cards:
+            if self.collapsed_dock.isVisible():
+                target_w = min(max_screen_w, max(320, self.collapsed_dock.sizeHint().width() + 40))
+                self.resize(target_w, self.height())
+            return
+
+        if changed_card_ui is not None and changed_card_ui in expanded_cards:
+            self._recalculate_card_widths(changed_card_ui, cap_to_viewport=True)
+
+        total_cards_w = (
+            sum(c["frame"].minimumWidth() for c in expanded_cards)
+            + max(0, len(expanded_cards) - 1) * spacing
+        )
+        desired_win_w = total_cards_w + overhead_w
+        final_win_w = min(desired_win_w, max_screen_w)
+
+        if self.width() != final_win_w:
+            self.resize(final_win_w, self.height())
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 17) ===
     @staticmethod
@@ -1638,6 +1735,7 @@ class StructuresDisplayView(QDialog):
                     c_label.upper(),
                     lambda checked=False, v=view_name, idx=card_idx: self._handle_card_collapse_toggle(v, idx),
                     lambda btn, v=view_name, idx=card_idx: self._open_card_settings_menu(v, idx, btn),
+                    lambda checked=False, v=view_name, idx=card_idx: self._handle_card_history_expand_toggle(v, idx),
                     lambda d_px, v=view_name, idx=card_idx: self._handle_card_manual_resize(v, idx, d_px)
                 )
 
@@ -1658,6 +1756,7 @@ class StructuresDisplayView(QDialog):
                     "visible": is_visible_cfg,
                     "has_active_data": is_initially_active,
                     "collapsed": is_collapsed_cfg,
+                    "history_expanded": False,
                     "sync_history": is_sync_cfg,
                     "ui_refs": ui_refs,
                     "history_depth": hist_depth,
@@ -1684,7 +1783,6 @@ class StructuresDisplayView(QDialog):
                 self.horizontal_layout.addWidget(frame, 0, Qt.AlignmentFlag.AlignTop)
 
         self.topbar_layout.addStretch()
-
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 17) ===
     def _on_card_drag_start(self, card_ui: dict, global_x: int):
@@ -2204,25 +2302,27 @@ class StructuresDisplayView(QDialog):
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 14 ИЗ 17) ===
     def _adjust_window_size(self):
-        visible_widths = []
+        expanded_widths = []
         for card_ui in self._ordered_cards:
             if card_ui.get("visible", True) and card_ui.get("has_active_data", True):
-                if card_ui.get("collapsed", False):
-                    visible_widths.append(self.COLLAPSED_CARD_WIDTH)
-                else:
-                    visible_widths.append(card_ui["frame"].width())
+                if not card_ui.get("collapsed", False):
+                    expanded_widths.append(card_ui["frame"].minimumWidth())
 
-        if not visible_widths:
-            self.setMinimumSize(320, 160)
-            self.resize(450, 220)
+        max_screen_width = self._get_screen_available_width()
+        overhead_w = self._get_window_chrome_overhead_width()
+
+        if not expanded_widths:
+            if self.collapsed_dock.isVisible():
+                target_w = min(max_screen_width, max(320, self.collapsed_dock.sizeHint().width() + 40))
+                self.setMinimumSize(320, 220)
+                self.resize(target_w, 520)
+            else:
+                self.setMinimumSize(320, 160)
+                self.resize(450, 220)
             return
 
-        spacing = 12
-        margins_and_scrollbar = 52
-        target_width = sum(visible_widths) + (len(visible_widths) - 1) * spacing + margins_and_scrollbar
-
-        screen = self.screen() or (self.parent().screen() if self.parent() else None)
-        max_screen_width = int(screen.availableGeometry().width() * 0.92) if screen else 1600
+        spacing = self.horizontal_layout.spacing()
+        target_width = sum(expanded_widths) + (len(expanded_widths) - 1) * spacing + overhead_w
         final_width = min(target_width, max_screen_width)
 
         self.setMinimumSize(340, 350)
@@ -2234,6 +2334,19 @@ class StructuresDisplayView(QDialog):
             card_ui = cards_list[card_idx]
             card_ui["collapsed"] = not card_ui.get("collapsed", False)
             self._relayout_cards()
+            self._sync_window_width_on_history_change()
+
+    def _handle_card_history_expand_toggle(self, view_name: str, card_idx: int):
+        """Разворачивает или сворачивает историю карточки на всю ширину."""
+        cards_list = self.cards_registry.get(view_name, [])
+        if 0 <= card_idx < len(cards_list):
+            card_ui = cards_list[card_idx]
+            if card_ui.get("collapsed", False):
+                return
+            card_ui["history_expanded"] = not card_ui.get("history_expanded", False)
+            card_ui["manual_card_width"] = None
+            self._recalculate_card_widths(card_ui, cap_to_viewport=True)
+            self._sync_window_width_on_history_change(card_ui)
 
     def _handle_card_sync_history_toggle(self, view_name: str, card_idx: int, sync_enabled: bool):
         cards_list = self.cards_registry.get(view_name, [])
@@ -2268,6 +2381,8 @@ class StructuresDisplayView(QDialog):
         if 0 <= card_idx < len(cards_list):
             card_ui = cards_list[card_idx]
             card_ui["history_depth"] = new_depth
+            if new_depth <= 2:
+                card_ui["history_expanded"] = False
             sync_enabled = bool(card_ui.get("sync_history", False))
 
             if self.history_model and new_depth > self.history_model.max_depth:
@@ -2286,6 +2401,7 @@ class StructuresDisplayView(QDialog):
             card_ui["row_labels_map"] = row_labels_map
 
             self._render_card_values(view_name, card_ui)
+            self._sync_window_width_on_history_change(card_ui)
 
     def _handle_card_clear_history(self, view_name: str, card_idx: int):
         """Очищает историю выбранной карточки, сохраняя заданную пользователем высоту текстовых полей."""
@@ -2323,6 +2439,7 @@ class StructuresDisplayView(QDialog):
         card_ui["last_rows"] = reset_rows
 
         self._render_card_values(view_name, card_ui)
+
 
     # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 15 ИЗ 17) ===
     @staticmethod
