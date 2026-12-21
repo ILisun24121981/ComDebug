@@ -43,9 +43,6 @@
     "patterns": {
       "Shock_get_ShockParams": {
         "interval_ms": 500
-      },
-      "TX_debug": {
-        "interval_ms": 2000
       }
     }
   },

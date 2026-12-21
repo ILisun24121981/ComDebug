@@ -18,6 +18,18 @@
           "label": "CurState"
         },
         {
+          "field": "dataAddr",
+          "label": "dataAddr"
+        },
+        {
+          "field": "FailureCounter",
+          "label": "FailureCounter"
+        },
+        {
+          "field": "CalCycleCounter",
+          "label": "CalCycleCounter"
+        },
+        {
           "field": "GistogramStepRmsG",
           "label": "Шаг Rms (G)"
         },

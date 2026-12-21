@@ -36,6 +36,21 @@
       }
     },
     {
+      "name": "dataAddr",
+      "type": "uint32_t",
+      "description": "dataAddr"
+    },
+    {
+      "name": "FailureCounter",
+      "type": "uint32_t",
+      "description": "FailureCounter"
+    },
+    {
+      "name": "CalCycleCounter",
+      "type": "uint32_t",
+      "description": "CalCycleCounter"
+    },
+    {
       "name": "GistogramStepRmsG",
       "type": "float",
       "description": "Шаг гистограммы \n по Rms в G"
