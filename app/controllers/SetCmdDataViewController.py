@@ -1,87 +1,60 @@
-# === ФАЙЛ: app/controllers/SetCmdDataViewController.py (ЧАСТЬ 1 ИЗ 3) ===
-from PyQt6.QtCore import QObject
+# === ФАЙЛ: app/controllers/SetCmdDataViewController.py (ЦЕЛИКОМ) ===
 from PyQt6.QtWidgets import QDialog, QMessageBox
 from app.views.CmdDataSettingView import CmdDataSettingView
 from app.models.managers.CmdViewManager import CmdViewManager
 from app.models.managers.LogManager import LogManager
-from app.views.ManageItemsDialog import ManageItemsDialog
-from app.controllers.ManageAutoPollingPatternsController import ManageAutoPollingPatternsController
+from app.controllers.base import BasePatternSelectorController
+from app.controllers.StructuresDisplayController import StructuresDisplayController
 
-
-class SetCmdDataViewController(QObject):
+class SetCmdDataViewController(BasePatternSelectorController):
     """
-    Контроллер управления комплексными конфигурациями соответствия View КНБК (Gels/Aps MVC).
+    Контроллер управления комплексными конфигурациями соответствия View КНБК (MVC).
     """
 
     def __init__(self, view, config_manager, patterns_manager, main_controller, log_manager: LogManager = None):
-        super().__init__()
-        self.view = view
+        super().__init__(view=view, initial_protocol="Gels")
         self.config_manager = config_manager
         self.patterns_manager = patterns_manager
         self.main_controller = main_controller
         self.log_manager = log_manager if log_manager is not None else LogManager()
 
         self.cmd_view_manager = CmdViewManager()
-        self.active_protocol = "Gels"
-
         self.temp_in_memory_config = {}
-        self._block_radio_handler = False
 
-        from app.controllers.StructuresDisplayController import StructuresDisplayController
         self.display_math_controller = StructuresDisplayController(
             cmd_view_manager=self.cmd_view_manager,
-            patterns_manager=self.patterns_manager
+            patterns_manager=self.patterns_manager,
         )
-
-        self.view.mode_radio_changed.connect(self.handle_mode_radio_changed)
-        self.view.btn_initial_config.clicked.connect(self._handle_config_clicked)
-        self.view.btn_config.clicked.connect(self._handle_config_clicked)
-        self.view.btn_save_pattern.clicked.connect(self._handle_save_clicked)
-        self.view.btn_edit_patterns.clicked.connect(self.open_manage_mappings_dialog)
-        self.view.combo_patterns.currentTextChanged.connect(self._handle_combo_changed)
 
         self.view.open_requested.connect(self.open_telemetry_display_window)
         self.live_display_dialog = None
 
-    def configure_for_protocol(self, protocol_name: str):
-        self._block_radio_handler = True
-        self.active_protocol = protocol_name
+    def _on_protocol_configure_prepare(self, protocol_name: str):
         self.cmd_view_manager.invalidate_cache()
-        self.refresh_patterns_list()
-        self._block_radio_handler = False
 
     def refresh_patterns_list(self):
         names = self.cmd_view_manager.load_pattern_names(self.active_protocol)
-
-        self.view.combo_patterns.blockSignals(True)
-        self.view.combo_patterns.clear()
-        if names:
-            self.view.combo_patterns.addItems(names)
-        self.view.combo_patterns.blockSignals(False)
+        self._populate_combo_names(names)
 
         if not names:
             self.temp_in_memory_config = {}
             self.view.show_initial_empty_state()
+            return
+
+        if self.view.radio_saved.isChecked():
+            self.view.set_saved_mode_view()
+            last_used = self.cmd_view_manager.get_last_selected_pattern(self.active_protocol)
+            if last_used and last_used in names:
+                self._select_combo_name_silently(last_used)
+
+            current_name = self.view.combo_patterns.currentText()
+            if current_name:
+                cfg = self.cmd_view_manager.load_pattern_config(self.active_protocol, current_name)
+                if cfg:
+                    self.temp_in_memory_config = cfg
         else:
-            if self.view.radio_saved.isChecked():
-                self.view.set_saved_mode_view()
-                last_used = self.cmd_view_manager.get_last_selected_pattern(self.active_protocol)
-                if last_used and last_used in names:
-                    self.view.combo_patterns.blockSignals(True)
-                    self.view.combo_patterns.setCurrentText(last_used)
-                    self.view.combo_patterns.blockSignals(False)
+            self.view.set_new_mode_view()
 
-                current_name = self.view.combo_patterns.currentText()
-                if current_name:
-                    cfg = self.cmd_view_manager.load_pattern_config(
-                        self.active_protocol, current_name
-                    )
-                    if cfg:
-                        self.temp_in_memory_config = cfg
-            else:
-                self.view.set_new_mode_view()
-
-# === ФАЙЛ: app/controllers/SetCmdDataViewController.py (ЧАСТЬ 2 ИЗ 3) ===
     def handle_mode_radio_changed(self, is_saved_mode: bool):
         if self._block_radio_handler:
             return
@@ -89,36 +62,29 @@ class SetCmdDataViewController(QObject):
         if is_saved_mode:
             if self.temp_in_memory_config and self.view.input_pattern_name.isVisible():
                 res = QMessageBox.warning(
-                    self.view, "Предупреждение",
+                    self.view,
+                    "Предупреждение",
                     "Текущая конфигурация отображения не сохранена.\nПереход на вкладку "
                     "'Сохраненные' сбросит текущие настройки.",
                     QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
-                    QMessageBox.StandardButton.Cancel
+                    QMessageBox.StandardButton.Cancel,
                 )
                 if res == QMessageBox.StandardButton.Cancel:
                     self._block_radio_handler = True
                     self.view.radio_new.setChecked(True)
                     self._block_radio_handler = False
                     return
-                else:
-                    self.temp_in_memory_config = {}
+                self.temp_in_memory_config = {}
 
             self.view.set_saved_mode_view()
             self._handle_combo_changed(self.view.combo_patterns.currentText())
         else:
             is_accepted = self._execute_mapping_dialog()
             if is_accepted:
-                self.view.set_new_mode_view()
                 default_name = self.cmd_view_manager.generate_next_default_name(self.active_protocol)
-                self.view.input_pattern_name.setText(default_name)
-                self.view.input_pattern_name.selectAll()
-                self.view.input_pattern_name.setFocus()
+                self._activate_new_mode_with_default_name(default_name)
             else:
-                self._block_radio_handler = True
-                self.view.radio_saved.setChecked(True)
-                self.view.set_saved_mode_view()
-                self._block_radio_handler = False
-                self.refresh_patterns_list()
+                self._revert_to_saved_mode_and_refresh()
 
     def _handle_config_clicked(self):
         if self.view.radio_saved.isChecked():
@@ -143,7 +109,7 @@ class SetCmdDataViewController(QObject):
                     self.cmd_view_manager.save_pattern(
                         self.active_protocol, current_name, self.temp_in_memory_config
                     )
-# === ФАЙЛ: app/controllers/SetCmdDataViewController.py (ЧАСТЬ 3 ИЗ 3 — КОНЕЦ ФАЙЛА) ===
+
     def _execute_mapping_dialog(self) -> bool:
         saved_commands = self.patterns_manager.load_patterns_names(self.active_protocol)
         available_views = self.cmd_view_manager.load_available_view_structures()
@@ -161,7 +127,7 @@ class SetCmdDataViewController(QObject):
             available_structures=available_views,
             current_config=self.temp_in_memory_config,
             cmd_view_manager=self.cmd_view_manager,
-            parent=self.view.parent()
+            parent=self.view.parent(),
         )
 
         if dialog.exec() == QDialog.DialogCode.Accepted:
@@ -197,25 +163,19 @@ class SetCmdDataViewController(QObject):
                 if self.live_display_dialog and self.live_display_dialog.isVisible():
                     self.live_display_dialog.mark_as_saved(
                         protocol_name=self.active_protocol,
-                        pattern_name=name
+                        pattern_name=name,
                     )
             except RuntimeError:
                 self.live_display_dialog = None
 
-    def open_manage_mappings_dialog(self):
+    def open_manage_patterns_dialog(self):
         names = self.cmd_view_manager.load_pattern_names(self.active_protocol)
-        dialog = ManageItemsDialog(
-            names,
+        self._run_manage_dialog(
+            manager=self.cmd_view_manager,
+            names=names,
             title="Редактирование конфигураций отображения",
             empty_text="Нет сохраненных конфигураций",
-            single_file_path=self.cmd_view_manager._get_file_path(self.active_protocol),
-            parent=self.view
         )
-
-        controller = ManageAutoPollingPatternsController(
-            dialog, self.cmd_view_manager, self.active_protocol
-        )
-        dialog.exec()
         self.refresh_patterns_list()
 
     def _on_display_dialog_destroyed(self):
@@ -234,7 +194,7 @@ class SetCmdDataViewController(QObject):
                     self.live_display_dialog,
                     "Настройки применены",
                     "Настройки карточек сохранены в памяти.\n"
-                    "Нажмите «Сохранить» на главной панели, чтобы записать шаблон на диск."
+                    "Нажмите «Сохранить» на главной панели, чтобы записать шаблон на диск.",
                 )
             return
 
@@ -257,7 +217,7 @@ class SetCmdDataViewController(QObject):
                 QMessageBox.information(
                     self.live_display_dialog,
                     "Отображение сохранено",
-                    f"Вид отображения для шаблона «{pattern_name}» успешно сохранён."
+                    f"Вид отображения для шаблона «{pattern_name}» успешно сохранён.",
                 )
 
     def open_telemetry_display_window(self):
@@ -304,12 +264,10 @@ class SetCmdDataViewController(QObject):
             parent=None,
             all_structures=all_structures,
             log_manager=self.log_manager,
-            saved_ui_state=saved_ui_state
+            saved_ui_state=saved_ui_state,
         )
         dialog.save_ui_state_requested.connect(self._handle_save_view_ui_state)
         self.live_display_dialog = dialog
         dialog.destroyed.connect(self._on_display_dialog_destroyed)
         self.display_math_controller.set_active_display_dialog(dialog)
         dialog.show()
-
-

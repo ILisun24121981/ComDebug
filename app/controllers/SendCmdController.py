@@ -3,7 +3,7 @@ from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtWidgets import QDialog
 from app.views.HexPayloadDialog import HexPayloadDialog
 from app.views.ManageItemsDialog import ManageItemsDialog
-from app.controllers.ManageCmdPatternsController import ManageCmdPatternsController
+from app.controllers.ManageItemsController import ManageItemsController
 from app.models.managers.CmdPatternsManager import CmdPatternsManager
 
 
@@ -112,7 +112,13 @@ class SendCmdController(QObject):
             single_file_path=self.patterns_manager._get_file_path(self.active_protocol),
             parent=self.view
         )
-        controller = ManageCmdPatternsController(dialog, self.patterns_manager, self.active_protocol)
+        _ = ManageItemsController(
+            dialog,
+            self.patterns_manager,
+            self.active_protocol,
+            item_accusative_plural="команды",
+            item_genitive_singular="команды"
+        )
 
         dialog.exec()
         self.configure_for_protocol(self.active_protocol)

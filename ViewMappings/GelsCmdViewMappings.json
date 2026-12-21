@@ -1,4 +1,5 @@
 {
+  "DefaultView": "FSK_RX_and_Telesystem_debug",
   "FSK_RX_and_Telesystem_debug": {
     "mappings": [
       {
@@ -13,7 +14,53 @@
         "CmdPattern": "RX_debug",
         "ViewStructure": "FSK_RX_debug"
       }
-    ]
+    ],
+    "ui_state": {
+      "cards_order": [
+        "FSK_RX_debug::Последний пакет",
+        "FSK_RX_debug::Статус",
+        "FSK_RX_debug::Все параметры",
+        "PacketTechParam_V2_gamma16::Все параметры_OUT",
+        "Status_V2::Статус_OUT"
+      ],
+      "cards": {
+        "FSK_RX_debug::Последний пакет": {
+          "collapsed": false,
+          "history_depth": 1,
+          "sync_history": false,
+          "format": "dec",
+          "history_expanded": false
+        },
+        "FSK_RX_debug::Статус": {
+          "collapsed": false,
+          "history_depth": 1,
+          "sync_history": false,
+          "format": "dec",
+          "history_expanded": false
+        },
+        "FSK_RX_debug::Все параметры": {
+          "collapsed": false,
+          "history_depth": 1,
+          "sync_history": false,
+          "format": "dec",
+          "history_expanded": false
+        },
+        "PacketTechParam_V2_gamma16::Все параметры_OUT": {
+          "collapsed": false,
+          "history_depth": 1,
+          "sync_history": false,
+          "format": "dec",
+          "history_expanded": false
+        },
+        "Status_V2::Статус_OUT": {
+          "collapsed": false,
+          "history_depth": 1,
+          "sync_history": false,
+          "format": "dec",
+          "history_expanded": false
+        }
+      }
+    }
   },
   "FSK_RX_debug": {
     "mappings": {
