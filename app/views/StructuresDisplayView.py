@@ -1,536 +1,27 @@
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 1 ИЗ 17) ===
+# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 1 ИЗ 15) ===
 import datetime
 import re
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QMenu, QWidgetAction, QCheckBox,
-    QLabel, QLineEdit, QPlainTextEdit, QScrollArea, QWidget, QFrame, QPushButton, QRadioButton,
+    QLabel, QPlainTextEdit, QScrollArea, QWidget, QFrame, QPushButton, QRadioButton,
     QButtonGroup, QSizePolicy, QMessageBox
 )
-from PyQt6.QtGui import QFont, QFontMetrics, QPainter, QCursor, QColor
-from PyQt6.QtCore import Qt, pyqtSlot, pyqtSignal, QSize
+from PyQt6.QtGui import QFont, QFontMetrics, QColor
+from PyQt6.QtCore import Qt, pyqtSlot, pyqtSignal
 from app.models.managers.LogManager import LogManager
+from app.views.structures_display import (
+    DraggableCardTitleLabel,
+    ValueCellLabel,
+    VerticalLabel,
+    CardResizeGrip,
+    RepeatTextResizeGrip,
+    DescriptionTooltipPopup,
+    ParamDescriptionLabel,
+    CardLogNameDialog,
+    CardLogSelectionDialog,
+)
 
 
-class DraggableCardTitleLabel(QLabel):
-    """Кликабельный заголовок карточки, позволяющий менять порядок карточек перетаскиванием мышью."""
-    drag_started = pyqtSignal(int)
-    drag_moved = pyqtSignal(int)
-    drag_finished = pyqtSignal()
-
-    def __init__(self, text: str = "", parent=None):
-        super().__init__(text, parent)
-        self.setCursor(Qt.CursorShape.OpenHandCursor)
-        self.setToolTip("Зажмите левую кнопку мыши и потяните влево/вправо, чтобы переставить карточку")
-        self._dragging = False
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._dragging = True
-            self.setCursor(Qt.CursorShape.ClosedHandCursor)
-            self.drag_started.emit(event.globalPosition().toPoint().x())
-            event.accept()
-            return
-        super().mousePressEvent(event)
-
-    def mouseMoveEvent(self, event):
-        if self._dragging:
-            self.drag_moved.emit(event.globalPosition().toPoint().x())
-            event.accept()
-            return
-        super().mouseMoveEvent(event)
-
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and self._dragging:
-            self._dragging = False
-            self.setCursor(Qt.CursorShape.OpenHandCursor)
-            self.drag_finished.emit()
-            event.accept()
-            return
-        super().mouseReleaseEvent(event)
-
-
-class ValueCellLabel(QLabel):
-    """Ячейка значения параметра с поддержкой переноса строк (\n) и выделения мышью."""
-
-    def __init__(self, text: str = "—", is_current: bool = True, parent=None):
-        super().__init__(text, parent)
-        self.setTextFormat(Qt.TextFormat.PlainText)
-        self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.setCursor(Qt.CursorShape.IBeamCursor)
-        if is_current:
-            self.setStyleSheet(
-                "border: 1px solid #CCCCCC; border-radius: 1px; background-color: #FFFFFF; "
-                "color: #0000FF; font-family: monospace; font-size: 11px; padding: 1px 2px;"
-            )
-        else:
-            self.setStyleSheet(
-                "border: 1px solid #DCDCDC; border-radius: 1px; background-color: #F2F4F7; "
-                "color: #555555; font-family: monospace; font-size: 11px; padding: 1px 2px;"
-            )
-
-
-class VerticalLabel(QLabel):
-    """Вертикальная кликабельная метка, сжатая по высоте ровно под длину текста."""
-    clicked = pyqtSignal()
-
-    def __init__(self, text: str = "", parent=None):
-        super().__init__(text, parent)
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-
-    def _text_length_px(self) -> int:
-        fm = QFontMetrics(self.font())
-        return fm.horizontalAdvance(self.text()) + 12
-
-    def sizeHint(self) -> QSize:
-        return QSize(24, self._text_length_px())
-
-    def minimumSizeHint(self) -> QSize:
-        return QSize(24, self._text_length_px())
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.clicked.emit()
-        super().mousePressEvent(event)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(self.palette().color(self.foregroundRole()))
-        painter.setFont(self.font())
-        painter.translate(0, self.height())
-        painter.rotate(-90)
-        painter.drawText(0, 0, self.height(), self.width(), Qt.AlignmentFlag.AlignCenter, self.text())
-        painter.end()
-
-
-class CardResizeGrip(QWidget):
-    """Правая граница карточки для ручного изменения ширины карточки и столбцов мышью."""
-    resized = pyqtSignal(int)
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedWidth(5)
-        self.setCursor(Qt.CursorShape.SizeHorCursor)
-        self.setToolTip("Потяните влево/вправо для изменения ширины карточки и столбцов")
-        self._dragging = False
-        self._start_x = 0
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._dragging = True
-            self._start_x = event.globalPosition().toPoint().x()
-        super().mousePressEvent(event)
-
-    def mouseMoveEvent(self, event):
-        if self._dragging:
-            curr_x = event.globalPosition().toPoint().x()
-            delta = curr_x - self._start_x
-            if delta != 0:
-                self._start_x = curr_x
-                self.resized.emit(delta)
-        super().mouseMoveEvent(event)
-
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._dragging = False
-        super().mouseReleaseEvent(event)
-
-
-class RepeatTextResizeGrip(QFrame):
-    """Нижняя граница текстового лога для ручного изменения высоты мышью при появлении скролла."""
-    resized = pyqtSignal(int)
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedHeight(6)
-        self.setCursor(Qt.CursorShape.SizeVerCursor)
-        self.setToolTip("Потяните вверх/вниз для изменения высоты текстового поля")
-        self.setStyleSheet("""
-            RepeatTextResizeGrip {
-                background-color: #E6F2F7;
-                border: 1px solid #B0C4CE;
-                border-top: none;
-                border-bottom-left-radius: 2px;
-                border-bottom-right-radius: 2px;
-            }
-            RepeatTextResizeGrip:hover {
-                background-color: #C7E2EE;
-                border-color: #1D6477;
-            }
-        """)
-        self._dragging = False
-        self._start_y = 0
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._dragging = True
-            self._start_y = event.globalPosition().toPoint().y()
-        super().mousePressEvent(event)
-
-    def mouseMoveEvent(self, event):
-        if self._dragging:
-            curr_y = event.globalPosition().toPoint().y()
-            delta = curr_y - self._start_y
-            if delta != 0:
-                self._start_y = curr_y
-                self.resized.emit(delta)
-        super().mouseMoveEvent(event)
-
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._dragging = False
-        super().mouseReleaseEvent(event)
-
-
-
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 17) ===
-class DescriptionTooltipPopup(QFrame):
-    """Всплывающая подсказка с тонкой равномерной рамкой 1px по всему периметру."""
-    _instance = None
-
-    def __init__(self):
-        super().__init__(
-            None,
-            Qt.WindowType.ToolTip
-            | Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
-        )
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self.setObjectName("DescTooltipFrame")
-        self.setStyleSheet("""
-            QFrame#DescTooltipFrame {
-                background-color: #FFFFF8;
-                border: 1px solid #1D6477;
-            }
-            QLabel {
-                background-color: transparent;
-                border: none;
-                color: #1A1A1A;
-                font-family: "Segoe UI", sans-serif;
-                font-size: 11px;
-                font-weight: normal;
-            }
-        """)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 5, 8, 5)
-        layout.setSpacing(0)
-
-        self.text_label = QLabel()
-        self.text_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.text_label.setWordWrap(True)
-        self.text_label.setMaximumWidth(340)
-        layout.addWidget(self.text_label)
-
-    @classmethod
-    def show_tooltip(cls, cursor_pos, text: str):
-        if cls._instance is None:
-            cls._instance = cls()
-        popup = cls._instance
-        if popup.text_label.text() != text:
-            popup.text_label.setText(text)
-            fm = popup.text_label.fontMetrics()
-            lines = text.splitlines() or [text]
-            max_line_w = max(fm.horizontalAdvance(line) for line in lines)
-            target_lbl_w = min(340, max(10, max_line_w + 6))
-            rect = fm.boundingRect(
-                0, 0, target_lbl_w, 10000,
-                Qt.TextFlag.TextWordWrap, text
-            )
-            target_lbl_h = max(fm.lineSpacing() * len(lines), rect.height()) + 2
-            popup.text_label.setFixedSize(target_lbl_w, target_lbl_h)
-            popup.setFixedSize(target_lbl_w + 16, target_lbl_h + 10)
-
-        x = cursor_pos.x() + 16
-        y = cursor_pos.y() - 4
-
-        screen = popup.screen()
-        if screen is not None:
-            avail = screen.availableGeometry()
-            if x + popup.width() > avail.right():
-                x = max(avail.left(), cursor_pos.x() - popup.width() - 12)
-            if y + popup.height() > avail.bottom():
-                y = max(avail.top(), avail.bottom() - popup.height())
-
-        popup.move(x, y)
-        if not popup.isVisible():
-            popup.show()
-
-    @classmethod
-    def hide_tooltip(cls):
-        if cls._instance is not None:
-            cls._instance.hide()
-
-
-class ParamDescriptionLabel(QLabel):
-    """Метка названия параметра с индикатором ⓘ, подсказкой справа от мыши и цветом фона."""
-
-    def __init__(self, text: str, description: str = "", is_bit: bool = False, parent=None):
-        self._base_text = str(text or "")
-        self._description = ""
-        self._is_bit = bool(is_bit)
-        super().__init__(self._base_text, parent)
-        self.setTextFormat(Qt.TextFormat.PlainText)
-        self.set_description(description)
-        self.apply_background_color("")
-
-    def set_description(self, description: str):
-        """Динамически обновляет текст всплывающей подсказки и значок ⓘ."""
-        new_desc = str(description or "").strip()
-        target_text = f"{self._base_text} ⓘ" if new_desc else self._base_text
-        if new_desc == self._description and self.text() == target_text:
-            return
-        self._description = new_desc
-        self.setText(target_text)
-        self.setMouseTracking(bool(self._description))
-
-    def apply_background_color(self, color_str: str):
-        """Устанавливает цвет фона названия (если задан) с единым выравниванием текста."""
-        clean_color = str(color_str or "").strip()
-        qcolor = QColor(clean_color) if clean_color else QColor()
-
-        if clean_color and qcolor.isValid():
-            luminance = 0.299 * qcolor.red() + 0.587 * qcolor.green() + 0.114 * qcolor.blue()
-            text_color = "#111111" if luminance > 145 else "#FFFFFF"
-            weight = "normal" if self._is_bit else "bold"
-            self.setStyleSheet(
-                f"background-color: {clean_color}; color: {text_color}; "
-                f"font-weight: {weight}; font-size: 11px; border-radius: 2px; padding: 1px 3px;"
-            )
-        else:
-            if self._is_bit:
-                self.setStyleSheet(
-                    "background-color: transparent; color: #1D6477; font-weight: normal; "
-                    "font-size: 11px; padding: 1px 3px;"
-                )
-            else:
-                self.setStyleSheet(
-                    "background-color: transparent; color: #444444; font-weight: bold; "
-                    "font-size: 11px; padding: 1px 3px;"
-                )
-
-    def enterEvent(self, event):
-        if self._description:
-            DescriptionTooltipPopup.show_tooltip(QCursor.pos(), self._description)
-        super().enterEvent(event)
-
-    def mouseMoveEvent(self, event):
-        if self._description:
-            DescriptionTooltipPopup.show_tooltip(QCursor.pos(), self._description)
-        super().mouseMoveEvent(event)
-
-    def leaveEvent(self, event):
-        if self._description:
-            DescriptionTooltipPopup.hide_tooltip()
-        super().leaveEvent(event)
-
-
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 17) ===
-class CardLogNameDialog(QDialog):
-    """
-    Модальное окно ввода префикса имени файла лога:
-    - ОК: принимает введенный префикс (если пусто — без префикса).
-    - Крестик (X) / Esc: переходит дальше без добавления префикса.
-    - Отменить запись: отменяет запуск лога и снимает галочку с чекбокса.
-    """
-
-    def __init__(self, base_filename: str, max_prefix_len: int, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("Название файла лога")
-        self.setWindowModality(Qt.WindowModality.ApplicationModal)
-        self.setFixedWidth(440)
-
-        self.max_prefix_len = max(0, int(max_prefix_len))
-        self.user_prefix = ""
-        self.was_cancelled = False
-        self._last_valid_text = ""
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 12, 14, 12)
-        layout.setSpacing(8)
-
-        lbl_prompt = QLabel("Введите название (префикс) для файлов лога:")
-        lbl_prompt.setStyleSheet("font-weight: bold; color: #123E4A; font-size: 12px;")
-        layout.addWidget(lbl_prompt)
-
-        lbl_base = QLabel(f"Шаблон имени файла: {base_filename}")
-        lbl_base.setWordWrap(True)
-        lbl_base.setStyleSheet("color: #555555; font-size: 11px;")
-        layout.addWidget(lbl_base)
-
-        self.lbl_limit = QLabel()
-        self.lbl_limit.setStyleSheet("color: #1D6477; font-size: 11px; font-weight: bold;")
-        layout.addWidget(self.lbl_limit)
-
-        self.name_input = QLineEdit()
-        self.name_input.setPlaceholderText("Например: Тест_прогон_1 (можно оставить пустым)")
-        self.name_input.setStyleSheet(
-            "border: 1px solid #999999; border-radius: 3px; padding: 4px 6px; "
-            "font-size: 12px; background-color: #FFFFFF; color: #000000;"
-        )
-        if self.max_prefix_len <= 0:
-            self.name_input.setEnabled(False)
-        self.name_input.textEdited.connect(self._on_text_edited)
-        layout.addWidget(self.name_input)
-
-        self.lbl_warning = QLabel("")
-        self.lbl_warning.setWordWrap(True)
-        self.lbl_warning.setStyleSheet("color: #D9534F; font-size: 11px; font-weight: bold;")
-        self.lbl_warning.setVisible(False)
-        layout.addWidget(self.lbl_warning)
-
-        btn_row = QHBoxLayout()
-        btn_row.addStretch()
-
-        self.btn_ok = QPushButton("ОК")
-        self.btn_ok.setDefault(True)
-        self.btn_ok.setFixedWidth(90)
-        self.btn_ok.setStyleSheet(
-            "QPushButton { background-color: #1D6477; color: #FFFFFF; font-weight: bold; "
-            "border-radius: 3px; padding: 5px 12px; }"
-            "QPushButton:hover { background-color: #154B59; }"
-        )
-        self.btn_ok.clicked.connect(self._on_ok_clicked)
-        btn_row.addWidget(self.btn_ok)
-
-        self.btn_cancel = QPushButton("Отменить запись")
-        self.btn_cancel.setFixedWidth(125)
-        self.btn_cancel.setStyleSheet(
-            "QPushButton { background-color: #F2F2F2; color: #333333; border: 1px solid #BBBBBB; "
-            "border-radius: 3px; padding: 5px 12px; }"
-            "QPushButton:hover { background-color: #E2E2E2; }"
-        )
-        self.btn_cancel.clicked.connect(self._on_cancel_clicked)
-        btn_row.addWidget(self.btn_cancel)
-
-        layout.addLayout(btn_row)
-        self._update_counter_label(0)
-
-    def _update_counter_label(self, current_len: int):
-        remaining = max(0, self.max_prefix_len - current_len)
-        self.lbl_limit.setText(
-            f"Допустимо символов: {self.max_prefix_len} (введено: {current_len}, осталось: {remaining})"
-        )
-
-    def _on_text_edited(self, text: str):
-        if re.search(r'[\\/:*?"<>|]', text):
-            cleaned = re.sub(r'[\\/:*?"<>|]+', "", text)
-            self.name_input.blockSignals(True)
-            self.name_input.setText(cleaned)
-            self.name_input.blockSignals(False)
-            text = cleaned
-            self.lbl_warning.setText("Символы \\ / : * ? \" < > | запрещены в имени файла.")
-            self.lbl_warning.setVisible(True)
-        else:
-            self.lbl_warning.setVisible(False)
-
-        if len(text) > self.max_prefix_len:
-            truncated = text[:self.max_prefix_len]
-            self.name_input.blockSignals(True)
-            self.name_input.setText(truncated)
-            self.name_input.blockSignals(False)
-            self._last_valid_text = truncated
-            self._update_counter_label(len(truncated))
-            self.lbl_warning.setText(
-                f"Достигнуто максимальное ограничение длины имени файла ({self.max_prefix_len} симв.). Ввод остановлен."
-            )
-            self.lbl_warning.setVisible(True)
-        else:
-            self._last_valid_text = text
-            self._update_counter_label(len(text))
-
-    def _on_ok_clicked(self):
-        self.user_prefix = self.name_input.text().strip()
-        self.was_cancelled = False
-        self.accept()
-
-    def _on_cancel_clicked(self):
-        self.user_prefix = ""
-        self.was_cancelled = True
-        self.reject()
-
-    def reject(self):
-        """Закрытие крестиком (X) или Esc — запускаем запись лога без добавления префикса."""
-        if not self.was_cancelled:
-            self.user_prefix = ""
-        super().reject()
-
-class CardLogSelectionDialog(QDialog):
-    """Модальное окно выбора карточек, для которых ведется запись лога."""
-
-    def __init__(self, cards_list: list[dict], is_editing_active: bool = False, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("Выбор карточек для записи лога")
-        self.setWindowModality(Qt.WindowModality.ApplicationModal)
-        self.setMinimumWidth(360)
-
-        self.selected_cards: list[dict] = []
-        self._card_checkboxes: list[tuple[QCheckBox, dict]] = []
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 12, 14, 12)
-        layout.setSpacing(8)
-
-        lbl_title = QLabel("Отметьте карточки для записи логов:")
-        lbl_title.setStyleSheet("font-weight: bold; color: #123E4A; font-size: 12px;")
-        layout.addWidget(lbl_title)
-
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setMaximumHeight(280)
-        scroll.setStyleSheet("QScrollArea { border: 1px solid #CCCCCC; border-radius: 3px; background-color: #FFFFFF; }")
-
-        list_widget = QWidget()
-        list_widget.setStyleSheet("background-color: #FFFFFF;")
-        list_layout = QVBoxLayout(list_widget)
-        list_layout.setContentsMargins(10, 8, 10, 8)
-        list_layout.setSpacing(6)
-
-        for card_ui in cards_list:
-            cb = QCheckBox(card_ui["base_label"])
-            cb.setChecked(bool(card_ui.get("is_logging", False)) if is_editing_active else True)
-            cb.setStyleSheet("QCheckBox { color: #000000; font-size: 12px; spacing: 8px; }")
-            list_layout.addWidget(cb)
-            self._card_checkboxes.append((cb, card_ui))
-
-        list_layout.addStretch()
-        scroll.setWidget(list_widget)
-        layout.addWidget(scroll)
-
-        btn_row = QHBoxLayout()
-        btn_row.addStretch()
-
-        self.btn_ok = QPushButton("ОК")
-        self.btn_ok.setDefault(True)
-        self.btn_ok.setFixedWidth(90)
-        self.btn_ok.setStyleSheet(
-            "QPushButton { background-color: #1D6477; color: #FFFFFF; font-weight: bold; "
-            "border-radius: 3px; padding: 5px 12px; }"
-            "QPushButton:hover { background-color: #154B59; }"
-        )
-        self.btn_ok.clicked.connect(self._on_ok)
-        btn_row.addWidget(self.btn_ok)
-
-        cancel_text = "Отмена" if is_editing_active else "Отменить запись"
-        self.btn_cancel = QPushButton(cancel_text)
-        self.btn_cancel.setFixedWidth(125)
-        self.btn_cancel.setStyleSheet(
-            "QPushButton { background-color: #F2F2F2; color: #333333; border: 1px solid #BBBBBB; "
-            "border-radius: 3px; padding: 5px 12px; }"
-            "QPushButton:hover { background-color: #E2E2E2; }"
-        )
-        self.btn_cancel.clicked.connect(self.reject)
-        btn_row.addWidget(self.btn_cancel)
-
-        layout.addLayout(btn_row)
-
-    def _on_ok(self):
-        self.selected_cards = [card_ui for cb, card_ui in self._card_checkboxes if cb.isChecked()]
-        self.accept()
-
-# === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 4 ИЗ 17) ===
 class StructuresDisplayView(QWidget):
     """
     Визуальный монитор декомпозиции данных (MVC View).
@@ -565,7 +56,6 @@ class StructuresDisplayView(QWidget):
             | Qt.WindowType.WindowMaximizeButtonHint
             | Qt.WindowType.WindowCloseButtonHint
         )
-        self.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, False)
 
         self.view_definitions = view_definitions
         self.all_structures = all_structures or {}
@@ -894,7 +384,7 @@ class StructuresDisplayView(QWidget):
         if hasattr(self, "unsaved_label"):
             self.unsaved_label.setVisible(False)
 
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 5 ИЗ 17) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 2 ИЗ 15) ===
     def _create_card_frame(
         self,
         title_text: str,
@@ -1082,7 +572,7 @@ class StructuresDisplayView(QWidget):
             or card_meta.get("keep_rows", False)
         )
 
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 17) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 3 ИЗ 15) ===
     def _open_card_settings_menu(self, view_name: str, card_idx: int, anchor_btn: QPushButton):
         cards_list = self.cards_registry.get(view_name, [])
         if not (0 <= card_idx < len(cards_list)):
@@ -1119,13 +609,13 @@ class StructuresDisplayView(QWidget):
         fmt_layout.setContentsMargins(10, 4, 6, 4)
         fmt_layout.setSpacing(6)
 
-        lbl_fmt = QLabel("Формат:")
+        lbl_fmt = QLabel("Формат:", fmt_widget)
         lbl_fmt.setStyleSheet("color: #000000; font-size: 11px; font-weight: bold;")
         fmt_layout.addWidget(lbl_fmt)
 
-        rb_dec = QRadioButton("Dec")
-        rb_hex = QRadioButton("Hex")
-        rb_bin = QRadioButton("Bin")
+        rb_dec = QRadioButton("Dec", fmt_widget)
+        rb_hex = QRadioButton("Hex", fmt_widget)
+        rb_bin = QRadioButton("Bin", fmt_widget)
 
         rb_style = """
             QRadioButton { color: #000000; font-size: 11px; font-weight: normal; background: transparent; }
@@ -1157,7 +647,7 @@ class StructuresDisplayView(QWidget):
         fmt_layout.addWidget(rb_bin)
         fmt_layout.addSpacing(8)
 
-        btn_close_menu = QPushButton("✕")
+        btn_close_menu = QPushButton("✕", fmt_widget)
         btn_close_menu.setFixedSize(18, 18)
         btn_close_menu.setToolTip("Закрыть настройки")
         btn_close_menu.setStyleSheet(
@@ -1183,7 +673,7 @@ class StructuresDisplayView(QWidget):
         depth_row.setContentsMargins(0, 0, 0, 0)
         depth_row.setSpacing(2)
 
-        lbl_d = QLabel("История:")
+        lbl_d = QLabel("История:", hist_widget)
         lbl_d.setStyleSheet("color: #000000; font-size: 11px; font-weight: bold;")
         depth_row.addWidget(lbl_d)
 
@@ -1194,11 +684,11 @@ class StructuresDisplayView(QWidget):
             "QPushButton:hover { background-color: #D8E8EE; border-color: #1D6477; }"
         )
 
-        btn_m = QPushButton("−")
+        btn_m = QPushButton("−", hist_widget)
         btn_m.setFixedSize(20, 20)
         btn_m.setStyleSheet(step_btn_style)
 
-        lbl_d_val = QLabel(str(curr_d[0]))
+        lbl_d_val = QLabel(str(curr_d[0]), hist_widget)
         lbl_d_val.setFixedSize(24, 20)
         lbl_d_val.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lbl_d_val.setStyleSheet(
@@ -1206,7 +696,7 @@ class StructuresDisplayView(QWidget):
             "color: #000000; font-family: monospace; font-size: 11px; font-weight: bold;"
         )
 
-        btn_p = QPushButton("+")
+        btn_p = QPushButton("+", hist_widget)
         btn_p.setFixedSize(20, 20)
         btn_p.setStyleSheet(step_btn_style)
 
@@ -1225,9 +715,9 @@ class StructuresDisplayView(QWidget):
         depth_row.addWidget(btn_p)
         depth_row.addSpacing(8)
 
-        btn_clear_hist = QPushButton("Очистить")
+        btn_clear_hist = QPushButton("Очистить", hist_widget)
         btn_clear_hist.setFixedHeight(20)
-        btn_clear_hist.setToolTip("Очистить накопленную историю значений этой карточки")
+        btn_clear_hist.setToolTip("Очистить накопную историю значений этой карточки")
         btn_clear_hist.setStyleSheet(
             "QPushButton { border: 1px solid #D43F3A; border-radius: 2px; background-color: #FDECEA; "
             "color: #B52B27; font-size: 11px; font-weight: bold; padding: 0px 8px; }"
@@ -1240,7 +730,7 @@ class StructuresDisplayView(QWidget):
         hist_vbox.addLayout(depth_row)
 
         if self._is_sync_history_relevant(card_ui["meta"]):
-            chk_sync = QCheckBox("Синхронно")
+            chk_sync = QCheckBox("Синхронно", hist_widget)
             chk_sync.setChecked(bool(card_ui.get("sync_history", False)))
             chk_sync.setStyleSheet("QCheckBox { color: #000000; font-size: 11px; font-weight: normal; spacing: 6px; }")
             chk_sync.toggled.connect(
@@ -1260,8 +750,7 @@ class StructuresDisplayView(QWidget):
         pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft())
         menu.exec(pos)
 
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 7 ИЗ 17) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 4 ИЗ 15) ===
     @staticmethod
     def _clear_card_grids(card_ui: dict):
         ui = card_ui["ui_refs"]
@@ -1523,7 +1012,7 @@ class StructuresDisplayView(QWidget):
         if self.width() != final_win_w:
             self.resize(final_win_w, self.height())
 
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 17) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 5 ИЗ 15) ===
     @staticmethod
     def _resolve_color_alias(raw_color: str, palette: dict = None) -> str:
         """Если raw_color — псевдоним из словаря colors, возвращает его HEX-код, иначе сам raw_color."""
@@ -1641,8 +1130,7 @@ class StructuresDisplayView(QWidget):
 
         return inputs_map, label_widgets, row_labels_map
 
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9.1 ИЗ 17) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 6 ИЗ 15) ===
     def _handle_repeat_text_resize(self, rw: dict, delta_y: int):
         """Ручное изменение высоты текстового поля мышью за нижнюю границу."""
         line_h = rw["line_h"]
@@ -1757,12 +1245,11 @@ class StructuresDisplayView(QWidget):
 
         return repeat_widgets
 
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9.2 ИЗ 17) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 7 ИЗ 15) ===
     def _build_all_views(self, active_mappings: dict, view_definitions: dict):
         used_view_names = set(active_mappings.values())
         if not used_view_names:
-            empty_lbl = QLabel("В текущей конфигурации отображения нет назначенных представлений View.")
+            empty_lbl = QLabel("В текущей конфигурации отображения нет назначенных представлений View.", self.scroll_content_widget)
             empty_lbl.setStyleSheet("color: #666666; font-style: italic; font-size: 13px;")
             self.horizontal_layout.addWidget(empty_lbl)
             self.topbar_layout.addStretch()
@@ -1803,7 +1290,7 @@ class StructuresDisplayView(QWidget):
                     continue
                 title = str(tb_item.get("label") or src).strip()
                 tb_fmt = str(tb_item.get("format", "hex")).lower().strip()
-                lbl = QLabel(f"{title}: —")
+                lbl = QLabel(f"{title}: —", self.topbar_frame)
                 self.topbar_layout.addWidget(lbl)
                 self.topbar_registry[view_name][src] = {
                     "label_widget": lbl,
@@ -1911,8 +1398,7 @@ class StructuresDisplayView(QWidget):
 
         self.topbar_layout.addStretch()
 
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 17) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 8 ИЗ 15) ===
     def _on_card_drag_start(self, card_ui: dict, global_x: int):
         """Визуально выделяет перетаскиваемую карточку при зажатии заголовка."""
         card_ui["frame"].setStyleSheet("""
@@ -2046,9 +1532,7 @@ class StructuresDisplayView(QWidget):
             else:
                 v_map[int_k] = str(entry)
         return v_map, c_map
-
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 11 ИЗ 17) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 9 ИЗ 15) ===
     def _collect_schema_for_structure(
             self,
             struct_name: str,
@@ -2205,8 +1689,7 @@ class StructuresDisplayView(QWidget):
 
         visited.discard(struct_name)
         return all_fields, bf_by_parent, fields_by_block, palette
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 12 ИЗ 17) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 10 ИЗ 15) ===
     @staticmethod
     def _apply_view_item_override(base_meta: dict, override_meta: dict) -> dict:
         """Накладывает переопределения из ViewStructures (description, color, values) поверх схемы."""
@@ -2328,8 +1811,7 @@ class StructuresDisplayView(QWidget):
                         })
 
         return rows
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 13 ИЗ 17) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 11 ИЗ 15) ===
     @staticmethod
     def _resolve_card_rows_from_data(card_meta: dict, unpacked_data: dict) -> list[dict]:
         items_dict = unpacked_data.get("items", {})
@@ -2428,8 +1910,7 @@ class StructuresDisplayView(QWidget):
                     "trailing_bytes": int(blk_data.get("trailing_bytes", 0))
                 })
         return result
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 14 ИЗ 17) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 12 ИЗ 15) ===
     def _adjust_window_size(self):
         expanded_widths = []
         for card_ui in self._ordered_cards:
@@ -2569,8 +2050,7 @@ class StructuresDisplayView(QWidget):
         card_ui["last_rows"] = reset_rows
 
         self._render_card_values(view_name, card_ui)
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 15 ИЗ 17) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 13 ИЗ 15) ===
     @staticmethod
     def _get_card_branch_key(card_meta: dict, rows: list[dict]) -> tuple:
         has_block = any(isinstance(it, dict) and "block" in it for it in card_meta.get("items", []))
@@ -2709,9 +2189,7 @@ class StructuresDisplayView(QWidget):
         if "int64" in f_type_clean or "long long" in f_type_clean:
             return value if value < 9223372036854775808 else value - 18446744073709551616
         return value
-
-
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 16 ИЗ 17) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 14 ИЗ 15) ===
     @staticmethod
     def _format_value(value, f_type: str, fmt: str, values_map: dict = None) -> str:
         if isinstance(value, float):
@@ -2757,7 +2235,7 @@ class StructuresDisplayView(QWidget):
         if values_map and dec_val in values_map:
             return f"{dec_val} ({values_map[dec_val]})"
         return str(dec_val)
-    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 17 ИЗ 17 — КОНЕЦ ФАЙЛА) ===
+    # === ФАЙЛ: app/views/StructuresDisplayView.py (ЧАСТЬ 15 ИЗ 15 — КОНЕЦ ФАЙЛА) ===
     def _record_card_telemetry_log_line(self, card_ui: dict, effective_rows: list[dict]):
         """Записывает строку времени и значений карточки в открытый текстовый лог."""
         if not card_ui.get("is_logging") or not card_ui.get("log_file_path"):
@@ -2897,5 +2375,3 @@ class StructuresDisplayView(QWidget):
             self._render_card_values(view_name, card_ui)
             if effective_rows:
                 self._record_card_telemetry_log_line(card_ui, effective_rows)
-
-
