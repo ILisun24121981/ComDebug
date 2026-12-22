@@ -1,3 +1,4 @@
+from app.views.JsonErrorNotifier import show_json_error
 # === ФАЙЛ: app/views/CmdDataSettingView.py (ЧАСТЬ 1 ИЗ 5) ===
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QComboBox,
@@ -28,7 +29,7 @@ class CmdDataSettingView(QDialog):
         self.setFixedSize(640, 440)
         self.setModal(True)
 
-        self.cmd_view_manager = cmd_view_manager if cmd_view_manager is not None else CmdViewManager()
+        self.cmd_view_manager = cmd_view_manager if cmd_view_manager is not None else CmdViewManager(error_notifier=show_json_error)
         self.available_views = available_structures
         self.available_binary_structs = self.cmd_view_manager.load_available_binary_structures() or {}
         self.final_configuration = {}

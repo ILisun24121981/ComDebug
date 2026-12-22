@@ -1,3 +1,4 @@
+from app.views.JsonErrorNotifier import show_json_error
 # === ФАЙЛ: app/controllers/SetCmdDataViewController.py (ЦЕЛИКОМ) ===
 from PyQt6.QtWidgets import QDialog, QMessageBox
 from app.views.CmdDataSettingView import CmdDataSettingView
@@ -18,7 +19,7 @@ class SetCmdDataViewController(BasePatternSelectorController):
         self.main_controller = main_controller
         self.log_manager = log_manager if log_manager is not None else LogManager()
 
-        self.cmd_view_manager = CmdViewManager()
+        self.cmd_view_manager = CmdViewManager(error_notifier=show_json_error)
         self.temp_in_memory_config = {}
 
         self.display_math_controller = StructuresDisplayController(

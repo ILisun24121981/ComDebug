@@ -1,5 +1,6 @@
 # === ФАЙЛ: app/models/managers/CmdPatternsManager.py (ЧАСТЬ 1 ИЗ 2) ===
 import json
+from app.models.AtomicJson import atomic_write_json
 import pathlib
 from app.models.managers.base import BaseJsonPatternsManager
 
@@ -13,8 +14,8 @@ class CmdPatternsManager(BaseJsonPatternsManager):
     DEFAULT_PATTERN_KEY = "DefaultPattern"
     DEFAULT_ADDRESS_KEY = "DefaultAddress"
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, error_notifier=None):
+        super().__init__(error_notifier=error_notifier)
         self.config_dir = self.base_dir / "Config"
         self.config_dir.mkdir(exist_ok=True)
 
@@ -71,8 +72,7 @@ class CmdPatternsManager(BaseJsonPatternsManager):
         sorted_patterns = self._sort_patterns_dict(patterns)
         file_path = self._get_file_path(protocol_name)
         try:
-            with open(file_path, "w", encoding="utf-8") as f:
-                json.dump(sorted_patterns, f, ensure_ascii=False, indent=2)
+            atomic_write_json(file_path, sorted_patterns, ensure_ascii=False, indent=2)
             self._patterns_cache[protocol_name] = sorted_patterns
             return True
         except Exception as e:
@@ -129,8 +129,7 @@ class CmdPatternsManager(BaseJsonPatternsManager):
         ordered = self._sort_patterns_dict(patterns)
 
         try:
-            with open(file_path, "w", encoding="utf-8") as f:
-                json.dump(ordered, f, ensure_ascii=False, indent=2)
+            atomic_write_json(file_path, ordered, ensure_ascii=False, indent=2)
             self._patterns_cache[protocol_name] = ordered
         except Exception as e:
             print(f"[CmdPatternsManager] Ошибка сохранения DefaultAddress: {e}")
@@ -220,8 +219,7 @@ class CmdPatternsManager(BaseJsonPatternsManager):
         sorted_patterns = self._sort_patterns_dict(patterns)
 
         try:
-            with open(file_path, "w", encoding="utf-8") as f:
-                json.dump(sorted_patterns, f, ensure_ascii=False, indent=2)
+            atomic_write_json(file_path, sorted_patterns, ensure_ascii=False, indent=2)
             self._patterns_cache[protocol_name] = sorted_patterns
             self._extracted_cache.pop((protocol_name, pattern_name), None)
             return True
@@ -246,8 +244,7 @@ class CmdPatternsManager(BaseJsonPatternsManager):
         sorted_patterns = self._sort_patterns_dict(patterns)
 
         try:
-            with open(file_path, "w", encoding="utf-8") as f:
-                json.dump(sorted_patterns, f, ensure_ascii=False, indent=2)
+            atomic_write_json(file_path, sorted_patterns, ensure_ascii=False, indent=2)
             self._patterns_cache[protocol_name] = sorted_patterns
             return True
         except Exception as e:

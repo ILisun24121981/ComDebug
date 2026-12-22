@@ -1,7 +1,10 @@
+from app.views.JsonErrorNotifier import show_json_error
 # === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 1 ИЗ 3) ===
 import struct
+from app.models.TransactionContext import TransactionContext
+from app.models.TransactionManager import TransactionManager
 from typing import Optional
-from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, QTimer, Qt
+from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, Qt
 from app.models.managers.ConfigManager import ConfigManager
 from app.models.managers.CmdPatternsManager import CmdPatternsManager
 from app.models.managers.LogManager import LogManager
@@ -41,20 +44,15 @@ class ApplicationController(QObject):
         self.rx_buffer = bytearray()
 
         # Единые экземпляры менеджеров для всего приложения
-        self.patterns_manager = CmdPatternsManager()
+        self.patterns_manager = CmdPatternsManager(error_notifier=show_json_error)
         self.log_manager = LogManager()
         self.main_window.port_logger_view.log_manager = self.log_manager
 
-        self.is_transaction_active = False
-        self.current_transaction_id = 0
+        self.transaction_manager = TransactionManager(self)
         self._auto_polling_expected_addrs: Optional[tuple[int, int]] = None
         self._manual_override_active: bool = False
 
-        self.global_timeout_timer = QTimer(self)
-        self.global_timeout_timer.setSingleShot(True)
-        self.global_timeout_timer.timeout.connect(
-            self._handle_global_transaction_timeout_event
-        )
+        self.transaction_manager.timed_out.connect(self._handle_global_transaction_timeout_event)
 
         self.com_port_controller = ComPortController(
             config_manager=self.config_manager,
@@ -144,8 +142,7 @@ class ApplicationController(QObject):
     # === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 2 ИЗ 3) ===
     def handle_session_start(self, protocol_name: str):
         self.rx_buffer.clear()
-        self.is_transaction_active = False
-        self.current_transaction_id = 0
+        self.transaction_manager.cancel()
         self._auto_polling_expected_addrs = None
         self._manual_override_active = False
 
@@ -175,7 +172,7 @@ class ApplicationController(QObject):
     def _cleanup_session_resources(self):
         """Останавливает автоопрос, таймеры и сбрасывает состояние сессии."""
         self.auto_polling_controller.handle_stop_execution()
-        self.global_timeout_timer.stop()
+        self.transaction_manager.cancel()
 
         self.main_window.send_cmd_view.set_addresses_container_visible(False)
         self.main_window.send_cmd_view.set_radio_layout_visible(False)
@@ -210,7 +207,6 @@ class ApplicationController(QObject):
         self.ids_panel_controller = None
         self.active_protocol_instance = None
         self.rx_buffer.clear()
-        self.is_transaction_active = False
         self._auto_polling_expected_addrs = None
         self._manual_override_active = False
 
@@ -231,43 +227,27 @@ class ApplicationController(QObject):
         )
         self.com_port_controller.view.set_connected_state(False)
         self._cleanup_session_resources()
-        self.com_port_controller.model.close_port()
+        try:
+            self.com_port_controller.model.close_port()
+        except Exception as err:
+            self.port_logger_controller.write_log("err", f"Ошибка закрытия порта: {err}")
 
-    def _start_global_timeout_timer(self):
-        self.global_timeout_timer.stop()
-        self.is_transaction_active = True
-        self.current_transaction_id += 1
-        self.global_timeout_timer.start(1500)
+    def _start_global_timeout_timer(self, protocol_name: str, command_code: int,
+                                    pattern_name: str, source: str, packet: bytes):
+        self.transaction_manager.begin(protocol_name, command_code, pattern_name, source, packet)
 
-    def _handle_global_transaction_timeout_event(self):
-        if self.is_transaction_active:
-            self.is_transaction_active = False
-            if self.ids_panel_controller:
-                self.ids_panel_controller.view.set_interactive_state(True)
-                self.ids_panel_controller.view.set_session_status(
-                    "Таймаут ответа шины", "#D9534F", font_bold=True
-                )
-            self.port_logger_controller.write_log("err", "Таймаут ответа (1500 мс)")
+    def _handle_global_transaction_timeout_event(self, context):
+        if self.ids_panel_controller:
+            self.ids_panel_controller.view.set_interactive_state(True)
+            self.ids_panel_controller.view.set_session_status(
+                "Таймаут ответа шины", "#D9534F", font_bold=True
+            )
+        self.port_logger_controller.write_log("err", "Таймаут ответа (1500 мс)")
 
-            if self._manual_override_active:
-                self._finish_manual_command_override()
-            elif self.auto_polling_controller.is_running:
-                self.auto_polling_controller.schedule_next_step()
-
-    def _get_current_dispatched_command_meta(self, active_proto: str) -> tuple[str, int]:
-        """Возвращает (имя_шаблона_команды, код_команды) последнего отправленного запроса."""
-        if self.auto_polling_controller.is_running and not self._manual_override_active:
-            cmd_name = self.auto_polling_controller.last_dispatched_command_name
-            if cmd_name:
-                frame_data = self.patterns_manager.extract_pattern_data(active_proto, cmd_name)
-                return cmd_name, frame_data.get("cmd_code", 0x00)
-            return "", 0x00
-
-        if self.send_cmd_controller.is_saved_mode_active:
-            cmd_name = self.send_cmd_view.pattern_combobox.currentText()
-            return cmd_name, self.send_cmd_controller.current_cmd_code
-
-        return "", self.send_cmd_controller.current_cmd_code
+        if self._manual_override_active:
+            self._finish_manual_command_override()
+        elif self.auto_polling_controller.is_running:
+            self.auto_polling_controller.schedule_next_step()
 
     @pyqtSlot(bytes)
     def handle_incoming_bytes(self, raw_bytes: bytes):
@@ -293,16 +273,15 @@ class ApplicationController(QObject):
             if not frame.get("is_valid", False):
                 continue
 
-            self.is_transaction_active = False
-            self.global_timeout_timer.stop()
+            context = self.transaction_manager.accept_frame(active_proto, frame)
             payload_bytes = frame.get("payload", b"")
 
             if active_proto == "IDS" and isinstance(self.active_protocol_instance, IdsProtocol):
                 parsed_data = self.active_protocol_instance.parse_dynamic_payload(payload_bytes)
                 if parsed_data:
                     self.data_parsed_signal.emit(parsed_data)
-            else:
-                sent_cmd_name, sent_cmd = self._get_current_dispatched_command_meta(active_proto)
+            elif context is not None:
+                sent_cmd_name, sent_cmd = context.pattern_name, context.command_code
                 try:
                     self._dispatch_payload_to_structures_display(
                         active_proto=active_proto,
@@ -313,10 +292,11 @@ class ApplicationController(QObject):
                 except Exception as e:
                     self.port_logger_controller.write_log("err", f"Ошибка отображения данных: {e}")
 
-            if self._manual_override_active:
-                self._finish_manual_command_override()
-            elif self.auto_polling_controller.is_running:
-                self.auto_polling_controller.schedule_next_step()
+            if context is not None:
+                if self._manual_override_active:
+                    self._finish_manual_command_override()
+                elif self.auto_polling_controller.is_running:
+                    self.auto_polling_controller.schedule_next_step()
     # === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 3 ИЗ 3 — КОНЕЦ ФАЙЛА) ===
     @staticmethod
     def _compute_expected_response_addrs(proto_name: str, sent_packet: bytes) -> Optional[tuple[int, int]]:
@@ -363,23 +343,23 @@ class ApplicationController(QObject):
         if not self.com_port_controller.model.is_connected():
             self.main_window.com_port_view.show_error("Ошибка", "Порт закрыт.")
             return
-        if self.is_transaction_active:
+        if self.transaction_manager.active:
             self.port_logger_controller.write_log("err", "ОТВЕТ НЕ ПОЛУЧЕН ДО ОТПРАВКИ СЛЕДУЮЩЕГО ЗАПРОСА")
-            self.is_transaction_active = False
-            self.global_timeout_timer.stop()
+            self.transaction_manager.cancel()
 
         proto = self.com_port_controller.active_protocol_name
         full_packet = self._build_protocol_packet(proto, dst_addr, src_addr, command_code, payload)
 
+        pattern_name = (self.send_cmd_view.pattern_combobox.currentText()
+                        if self.send_cmd_controller.is_saved_mode_active else "")
         self._begin_manual_command_override(proto, full_packet)
 
         try:
             self.com_port_controller.model.send_data(full_packet)
-            self._start_global_timeout_timer()
+            self._start_global_timeout_timer(proto, command_code, pattern_name, "manual", full_packet)
             self.port_logger_controller.write_log("out", full_packet.hex(" ").upper())
         except Exception as e:
-            self.is_transaction_active = False
-            self.global_timeout_timer.stop()
+            self.transaction_manager.cancel()
             self.port_logger_controller.write_log("err", f"ОШИБКА ОТПРАВКИ В ПОРТ: {e}")
             if self._manual_override_active:
                 self._finish_manual_command_override()
@@ -448,17 +428,15 @@ class ApplicationController(QObject):
 
         self._begin_manual_command_override("IDS", full_packet)
 
-        if self.is_transaction_active:
+        if self.transaction_manager.active:
             self.port_logger_controller.write_log("err", "ОТВЕТ НЕ ПОЛУЧЕН ДО ОТПРАВКИ СЛЕДУЮЩЕГО ЗАПРОСА")
-            self.is_transaction_active = False
-            self.global_timeout_timer.stop()
+            self.transaction_manager.cancel()
         try:
             self.com_port_controller.model.send_data(full_packet)
-            self._start_global_timeout_timer()
+            self._start_global_timeout_timer("IDS", 0x11, "", "ids", full_packet)
             self.port_logger_controller.write_log("out", full_packet.hex(" ").upper())
         except Exception as e:
-            self.is_transaction_active = False
-            self.global_timeout_timer.stop()
+            self.transaction_manager.cancel()
             self.port_logger_controller.write_log("err", f"ОШИБКА ОТПРАВКИ В ПОРТ: {e}")
             if self._manual_override_active:
                 self._finish_manual_command_override()
@@ -477,22 +455,27 @@ class ApplicationController(QObject):
         proto_name = self.com_port_controller.active_protocol_name
         patterns = self.patterns_manager._read_file(proto_name)
         raw_data = patterns.get(pattern_name, "")
-        if not raw_data:
-            return
-        if isinstance(raw_data, str):
-            try:
-                full_packet = bytes.fromhex(raw_data.replace(" ", ""))
-            except ValueError:
-                return
-        elif isinstance(raw_data, (bytes, bytearray)):
-            full_packet = bytes(raw_data)
-        else:
+        try:
+            if isinstance(raw_data, str):
+                full_packet = bytes.fromhex(raw_data)
+            elif isinstance(raw_data, (bytes, bytearray)):
+                full_packet = bytes(raw_data)
+            else:
+                raise ValueError("Неподдерживаемый тип шаблона")
+            if not full_packet:
+                raise ValueError("Пустой или отсутствующий шаблон")
+        except ValueError as e:
+            self.port_logger_controller.write_log(
+                "err", f"ОШИБКА ШАБЛОНА АВТООПРОСА {pattern_name}: {e}"
+            )
+            self.auto_polling_controller.handle_stop_execution()
             return
 
-        if self.is_transaction_active:
+        if self.transaction_manager.active:
             self.port_logger_controller.write_log("err", "ОТВЕТ НЕ ПОЛУЧЕН ДО ОТПРАВКИ СЛЕДУЮЩЕГО ЗАПРОСА")
-            self.is_transaction_active = False
-            self.global_timeout_timer.stop()
+            self.transaction_manager.cancel()
+
+        command_code = TransactionContext.command_from_packet(proto_name, full_packet)
 
         # Обновляем ожидаемые адреса ответа под текущую отправляемую команду автоопроса
         expected_addrs = self._compute_expected_response_addrs(proto_name, full_packet)
@@ -501,11 +484,10 @@ class ApplicationController(QObject):
 
         try:
             self.com_port_controller.model.send_data(full_packet)
-            self._start_global_timeout_timer()
+            self._start_global_timeout_timer(proto_name, command_code, pattern_name, "auto", full_packet)
             self.port_logger_controller.write_log("out", full_packet.hex(" ").upper())
         except Exception as e:
-            self.is_transaction_active = False
-            self.global_timeout_timer.stop()
+            self.transaction_manager.cancel()
             self.port_logger_controller.write_log("err", f"ОШИБКА ОТПРАВКИ АВТООПРОСА: {e}")
             self.auto_polling_controller.handle_stop_execution()
 

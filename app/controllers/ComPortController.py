@@ -44,7 +44,11 @@ class ComPortController:
                 self.on_session_stopped()
 
             # Только после полной остановки фоновых задач закрываем порт
-            self.model.close_port()
+            try:
+                self.model.close_port()
+            except Exception as err:
+                self.view.show_error("Ошибка связи", f"Не удалось закрыть порт.\nДетали: {err}")
+                return
             self.view.set_connected_state(False)
             print(f"[ComPortController] Порт {port_name} закрыт.")
         else:

@@ -1,3 +1,4 @@
+from app.views.JsonErrorNotifier import show_json_error
 # === ФАЙЛ: app/controllers/SendCmdController.py (ЧАСТЬ 1 ИЗ 3) ===
 from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtWidgets import QDialog
@@ -17,7 +18,7 @@ class SendCmdController(QObject):
         super().__init__()
         self.view = view
 
-        self.patterns_manager = patterns_manager if patterns_manager is not None else CmdPatternsManager()
+        self.patterns_manager = patterns_manager if patterns_manager is not None else CmdPatternsManager(error_notifier=show_json_error)
         self.active_protocol = "Gels"
         self.loaded_service_addrs = {"dst": "", "src": ""}
 

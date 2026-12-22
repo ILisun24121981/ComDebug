@@ -3,6 +3,9 @@ import copy
 import struct
 import re
 
+class StructureDefinitionError(ValueError):
+    """Invalid binary structure definition."""
+
 class BinaryStructureParser:
     """
     Чистый бинарный парсер структур данных Си (без зависимостей от GUI).
@@ -82,6 +85,8 @@ class BinaryStructureParser:
     def resolve_fields_source(cls, block_or_variant: dict, all_structures: dict) -> list:
         """Извлекает список полей из ref_struct (с наложением overrides) или из Fields."""
         ref_name = block_or_variant.get("ref_struct")
+        if ref_name and ref_name not in all_structures:
+            raise StructureDefinitionError(f"Не найдена структура {ref_name!r}")
         if ref_name and ref_name in all_structures:
             base_fields = copy.deepcopy(all_structures[ref_name].get("fields", []))
             overrides = block_or_variant.get("overrides", {})
@@ -190,7 +195,11 @@ class BinaryStructureParser:
         current_bit_container_size = 0
         current_bit_accumulated = 0
 
+        if not isinstance(fields_list, list):
+            raise StructureDefinitionError("Fields должен быть списком")
         for field in fields_list:
+            if not isinstance(field, dict) or "type" not in field:
+                raise StructureDefinitionError("Поле без корректного описания type")
             raw_type = str(field.get("type", "uint32_t")).strip()
             f_name = field.get("name", "Unknown")
             f_id = field.get("id")
@@ -202,7 +211,7 @@ class BinaryStructureParser:
             arr_match = array_pattern.match(raw_type)
             if arr_match:
                 f_type = arr_match.group(1).strip()
-                arr_count = max(1, int(arr_match.group(2)))
+                arr_count = int(arr_match.group(2))
                 is_array = True
             elif "count" in field and int(field["count"]) > 1:
                 f_type = raw_type
@@ -213,7 +222,20 @@ class BinaryStructureParser:
                 arr_count = 1
                 is_array = False
 
+            if "count" in field and (isinstance(field["count"], bool) or int(field["count"]) < 1):
+                raise StructureDefinitionError(f"Некорректный count: {f_name}")
+            if arr_count < 1:
+                raise StructureDefinitionError(f"Пустой массив: {f_name}")
             bit_match = bitfield_pattern.match(f_type)
+            base_type = bit_match.group(1).strip() if bit_match else f_type
+            if base_type not in self.c_type_mapping:
+                raise StructureDefinitionError(f"Неизвестный тип {base_type!r}: {f_name}")
+            fmt = self.c_type_mapping[base_type]
+            if bit_match and (fmt in "fd" or not 1 <= int(bit_match.group(2)) <= struct.calcsize(fmt)*8):
+                raise StructureDefinitionError(f"Некорректная ширина битового поля: {f_name}")
+            self._validate_bits(sub_bitfields, struct.calcsize(fmt)*8, fmt not in "fd")
+            if arr_count > max(1, (len(payload_bytes)-offset)*8):
+                return False, offset, []
 
             for elem_idx in range(arr_count):
                 elem_name = f"{f_name}[{elem_idx}]" if is_array else f_name
@@ -222,10 +244,10 @@ class BinaryStructureParser:
                 if bit_match:
                     base_c_type = bit_match.group(1).strip()
                     bit_width = int(bit_match.group(2))
-                    sample_fmt = self.c_type_mapping.get(base_c_type, "B")
+                    sample_fmt = self.c_type_mapping[base_c_type]
                     container_bytes = struct.calcsize(sample_fmt)
 
-                    if current_bit_container_size == 0 or current_bit_accumulated + bit_width > (container_bytes * 8):
+                    if current_bit_container_size != container_bytes or current_bit_accumulated + bit_width > (container_bytes * 8):
                         format_parts.append(sample_fmt)
                         current_bit_container_size = container_bytes
                         current_bit_accumulated = 0
@@ -247,7 +269,7 @@ class BinaryStructureParser:
                     current_bit_accumulated += bit_width
                 else:
                     current_bit_container_size = 0
-                    fmt_char = self.c_type_mapping.get(f_type, "I")
+                    fmt_char = self.c_type_mapping[f_type]
                     format_parts.append(fmt_char)
 
                     queue.append({
@@ -347,7 +369,31 @@ class BinaryStructureParser:
         visited.discard(struct_name)
         return palette
 
-    def unpack(
+    @classmethod
+    def _validate_bits(cls, definitions, bits, integral):
+        if not isinstance(definitions, list):
+            raise StructureDefinitionError("bitfields должен быть списком")
+        for bf in definitions:
+            if not isinstance(bf, dict):
+                raise StructureDefinitionError("Некорректное битовое поле")
+            if "discriminator_id" in bf and "Variants" in bf:
+                for branch in bf["Variants"].values():
+                    cls._validate_bits(branch, bits, integral)
+                continue
+            offset, width = int(bf.get("offset", 0)), int(bf.get("width", 1))
+            if not integral or offset < 0 or width < 1 or offset + width > bits:
+                raise StructureDefinitionError(f"Битовое поле вне границ: {bf.get('name', '?')}")
+
+    def unpack(self, struct_name, all_structures, payload_bytes, byte_order_marker):
+        try:
+            if byte_order_marker not in ("<", ">", "!", "=", "@"):
+                raise StructureDefinitionError("Некорректный порядок байтов")
+            return self._unpack_impl(struct_name, all_structures, payload_bytes, byte_order_marker)
+        except (ValueError, TypeError, KeyError, AttributeError, OverflowError, struct.error) as exc:
+            return {"structure_name": struct_name, "colors": {}, "items": {}, "bitfields": {},
+                    "blocks": {}, "repeat_blocks": {}, "unpack_warning": f"Ошибка описания структуры {struct_name!r}: {exc}"}
+
+    def _unpack_impl(
         self,
         struct_name: str,
         all_structures: dict,
@@ -445,7 +491,7 @@ class BinaryStructureParser:
                         })
 
                 trailing_bytes = max(0, len(payload_bytes) - cursor)
-                if not records and trailing_bytes > 0:
+                if trailing_bytes > 0:
                     unpack_warning = f"Недостаточно данных для записи блока '{b_id}' (осталось {trailing_bytes} байт)"
                 cursor = len(payload_bytes)
                 repeat_blocks_report[b_id] = {
@@ -539,6 +585,9 @@ class BinaryStructureParser:
                     "label": var_label,
                     "fields": extracted
                 }
+
+            else:
+                raise StructureDefinitionError(f"Неизвестный тип блока: {b_type}")
 
         return {
             "structure_name": struct_name,

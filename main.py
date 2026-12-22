@@ -7,6 +7,7 @@ import faulthandler
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication
 from app.models.managers.ConfigManager import ConfigManager
+from app.models.AtomicJson import atomic_write_json
 from app.views.MainWindow import MainWindow
 from app.controllers.ApplicationController import ApplicationController
 from app.views.AppStyle import AppProxyStyle
@@ -66,8 +67,7 @@ def ensure_config_environment():
     # Минимальный шаблон для настроек портов, если файла нет на диске
     port_file = cfg_dir / "port_settings.json"
     if not port_file.exists():
-        with open(port_file, "w", encoding="utf-8") as f:
-            f.write('{"protocols": {}}')
+        atomic_write_json(port_file, {"protocols": {}})
 
 
 def main():

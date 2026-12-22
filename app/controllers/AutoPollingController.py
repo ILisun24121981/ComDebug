@@ -1,3 +1,4 @@
+from app.views.JsonErrorNotifier import show_json_error
 # === ФАЙЛ: app/controllers/AutoPollingController.py (ЦЕЛИКОМ) ===
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from app.views.AutoPollingSettingView import AutoPollingSettingView
@@ -16,7 +17,7 @@ class AutoPollingController(QObject):
         self.view = view  # Ссылка на MainWindow
         self.model = model
         self.main_controller = main_controller
-        self.auto_patterns_manager = AutoPollingPatternsManager()
+        self.auto_patterns_manager = AutoPollingPatternsManager(error_notifier=show_json_error)
 
         self.execution_queue = []
         self.current_index = 0
@@ -24,6 +25,11 @@ class AutoPollingController(QObject):
         self.is_paused_for_manual = False
 
         self.last_dispatched_command_name = ""
+
+        self._step_timer = QTimer(self)
+        self._step_timer.setSingleShot(True)
+        self._step_timer.timeout.connect(self._execute_current_step)
+        self._awaiting_completion = False
 
     def execute_polling_configuration_dialog(self) -> bool:
         """Открывает окно настройки и возвращает результат закрытия."""
@@ -79,7 +85,8 @@ class AutoPollingController(QObject):
 
         self.view.set_auto_polling_panel_running_state(True)
         print("[AutoPolling] Фоновый опрос запущен.")
-        QTimer.singleShot(10, self._execute_current_step)
+        self._awaiting_completion = False
+        self._step_timer.start(10)
 
     def set_paused_for_manual(self, paused: bool):
         """Приостанавливает или возобновляет шаг автоопроса на время ручной команды."""
@@ -126,7 +133,7 @@ class AutoPollingController(QObject):
                 next_delay = self.model.chain_delay_ms
                 self.current_index = 0
 
-        QTimer.singleShot(max(10, next_delay), self._execute_current_step)
+        self._step_timer.start(max(10, next_delay))
 
     def handle_stop_execution(self):
         """Вызывается при остановке или обрыве связи."""

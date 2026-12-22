@@ -1,5 +1,6 @@
 # === ФАЙЛ: app/models/managers/CmdViewManager.py (ЧАСТЬ 1 ИЗ 3) ===
 import json
+from app.models.AtomicJson import atomic_write_json
 import os
 import pathlib
 import subprocess
@@ -16,8 +17,8 @@ class CmdViewManager(BaseJsonPatternsManager):
     DEFAULT_VIEW_KEY = "DefaultView"
     _JSON_ERROR_HINT = "Исправьте ошибку в файле и повторно нажмите «Открыть»."
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, error_notifier=None):
+        super().__init__(error_notifier=error_notifier)
 
         self.mappings_dir = self.base_dir / "ViewMappings"
         self.mappings_dir.mkdir(exist_ok=True)
@@ -277,8 +278,7 @@ class CmdViewManager(BaseJsonPatternsManager):
     def _write_file(self, protocol_name: str, data: dict) -> bool:
         file_path = self._get_file_path(protocol_name)
         try:
-            with open(file_path, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+            atomic_write_json(file_path, data, ensure_ascii=False, indent=2)
             return True
         except Exception:
             return False
@@ -434,8 +434,7 @@ class CmdViewManager(BaseJsonPatternsManager):
         }
 
         try:
-            with open(bin_path, "w", encoding="utf-8") as f:
-                json.dump(binary_template, f, ensure_ascii=False, indent=2)
+            atomic_write_json(bin_path, binary_template, ensure_ascii=False, indent=2)
             self._structures_cache = None
             self._reveal_file_in_explorer(bin_path)
             return True, str(bin_path)
@@ -491,8 +490,7 @@ class CmdViewManager(BaseJsonPatternsManager):
         }
 
         try:
-            with open(view_path, "w", encoding="utf-8") as f:
-                json.dump(view_template, f, ensure_ascii=False, indent=2)
+            atomic_write_json(view_path, view_template, ensure_ascii=False, indent=2)
             self._views_cache = None
             self._reveal_file_in_explorer(view_path)
             return True, str(view_path)

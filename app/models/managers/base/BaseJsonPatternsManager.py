@@ -5,7 +5,6 @@ import pathlib
 import re
 import subprocess
 import sys
-from PyQt6.QtWidgets import QApplication, QMessageBox
 
 
 class BaseJsonPatternsManager:
@@ -15,7 +14,8 @@ class BaseJsonPatternsManager:
     генерации имён TempX и уведомления об ошибках синтаксиса JSON.
     """
 
-    def __init__(self):
+    def __init__(self, error_notifier=None):
+        self._error_notifier = error_notifier
         self.base_dir = self.resolve_base_dir()
         self._reported_errors: set[str] = set()
 
@@ -90,17 +90,5 @@ class BaseJsonPatternsManager:
 
         print(f"[{self.__class__.__name__}] Ошибка синтаксиса JSON:\n{details}")
 
-        app = QApplication.instance()
-        if app is not None:
-            parent_win = app.activeWindow()
-            msg_box = QMessageBox(parent_win)
-            msg_box.setIcon(QMessageBox.Icon.Critical)
-            msg_box.setWindowTitle("Ошибка синтаксиса JSON")
-            msg_box.setText(details)
-
-            btn_open = msg_box.addButton("Открыть", QMessageBox.ButtonRole.ActionRole)
-            msg_box.addButton("ОК", QMessageBox.ButtonRole.AcceptRole)
-            msg_box.exec()
-
-            if msg_box.clickedButton() == btn_open:
-                self.open_file_in_editor(file_path)
+        if self._error_notifier is not None:
+            self._error_notifier(file_path, details, self.open_file_in_editor)

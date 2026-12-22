@@ -1,8 +1,7 @@
 import sys
 import threading
-import time
 from typing import Union, Optional
-from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, Qt
 
 try:
     import serial
@@ -23,11 +22,29 @@ class ComPortModel(QObject):
     # ИСПРАВЛЕНО: Добавлен сигнал для отправки текстового описания причины ошибки связи
     error_occurred = pyqtSignal(str)
 
+    _session_data = pyqtSignal(object, bytes)
+    _session_error = pyqtSignal(object, str)
+
     def __init__(self):
         super().__init__()
         self.serial_connection = None
         self.read_thread: Optional[threading.Thread] = None
         self.is_reading: bool = False
+        self._stop_event = None
+        self._session_data.connect(self._deliver_data, Qt.ConnectionType.QueuedConnection)
+        self._session_error.connect(self._deliver_error, Qt.ConnectionType.QueuedConnection)
+
+    @pyqtSlot(object, bytes)
+    def _deliver_data(self, session, data):
+        if session is self._stop_event and not session.is_set():
+            self.data_received.emit(data)
+
+    @pyqtSlot(object, str)
+    def _deliver_error(self, session, message):
+        if session is self._stop_event and not session.is_set():
+            session.set()
+            self.is_reading = False
+            self.error_occurred.emit(message)
 
     @staticmethod
     def get_available_ports() -> list[str]:
@@ -108,30 +125,53 @@ class ComPortModel(QObject):
             xonxoff=xonxoff, rtscts=rtscts, timeout=timeout_sec, write_timeout=1.0,
         )
 
-        if self.serial_connection.is_open:
-            self.is_reading = True
-            self.read_thread = threading.Thread(target=self._read_loop, daemon=True)
+        if not self.serial_connection.is_open:
+            self.close_port()
+            return False
+
+        connection = self.serial_connection
+        stop_event = threading.Event()
+        self._stop_event = stop_event
+        self.is_reading = True
+        self.read_thread = threading.Thread(
+            target=self._read_loop, args=(connection, stop_event), daemon=True
+        )
+        try:
             self.read_thread.start()
-            return True
-        return False
+        except Exception:
+            self.close_port()
+            raise
+        return True
 
     def close_port(self) -> None:
+        """Останавливает текущую сессию; не теряет ссылку на живой поток."""
         self.is_reading = False
-        if self.read_thread is not None:
-            if self.read_thread.is_alive():
-                self.read_thread.join(timeout=0.3)
-            self.read_thread = None
-        if self.serial_connection is not None:
-            if hasattr(self.serial_connection, 'close'):
-                if self.serial_connection.is_open:
-                    self.serial_connection.close()
-            self.serial_connection = None
+        if self._stop_event is not None:
+            self._stop_event.set()
+        connection = self.serial_connection
+        thread = self.read_thread
+        if thread is not None and thread.is_alive():
+            cancel = getattr(connection, "cancel_read", None)
+            if cancel is not None:
+                try:
+                    cancel()
+                except Exception:
+                    pass  # Порт мог быть физически отключён.
+            thread.join(timeout=1.0)
+        if thread is not None and thread.is_alive():
+            # Не закрываем дескриптор под работающим потоком и не открываем новый.
+            raise RuntimeError("Поток чтения COM-порта не завершился. Повторите закрытие.")
+        if connection is not None:
+            connection.close()
+        self.serial_connection = None
+        self.read_thread = None
+        self._stop_event = None
 
     def is_connected(self) -> bool:
         return self.serial_connection is not None and self.serial_connection.is_open
 
     def send_data(self, data: Union[bytes, bytearray, str]) -> int:
-        if not self.is_connected():
+        if not self.is_connected() or self._stop_event is None or self._stop_event.is_set():
             raise RuntimeError("Физический порт закрыт. Отправка невозможна.")
 
         bytes_data = data.encode("utf-8") if isinstance(data, str) else bytes(data)
@@ -139,24 +179,20 @@ class ComPortModel(QObject):
         self.serial_connection.flush()
         return bytes_written
 
-    def _read_loop(self):
-        """Бесконечный фоновый поток. ИСПРАВЛЕНО: перехват и проброс точной причины падения связи."""
-        while self.is_reading:
-            if self.serial_connection and self.serial_connection.is_open:
-                try:
-                    if self.serial_connection.in_waiting > 0:
-                        raw_bytes = self.serial_connection.read(self.serial_connection.in_waiting)
-                        if raw_bytes:
-                            self.data_received.emit(raw_bytes)
-                    else:
-                        time.sleep(0.01)
-                except Exception as err:
-                    # Извлекаем текстовое описание системного сбоя ОС (например: "Device disconnected")
-                    error_message = str(err) if str(err) else "Физический разрыв линии или аппаратный сбой USB"
-                    self.is_reading = False
-
-                    # Генерируем сигнал с точным указанием причины для вывода в терминал логов
-                    self.error_occurred.emit(error_message)
-                    break
-            else:
-                break
+    def _read_loop(self, connection, stop_event):
+        """Читает только порт своей сессии, не обращаясь к новому соединению."""
+        try:
+            while not stop_event.is_set():
+                if not connection.is_open:
+                    raise RuntimeError("COM-порт неожиданно закрыт.")
+                waiting = connection.in_waiting
+                if waiting > 0:
+                    raw_bytes = connection.read(waiting)
+                    if raw_bytes and not stop_event.is_set():
+                        self._session_data.emit(stop_event, raw_bytes)
+                else:
+                    stop_event.wait(0.01)
+        except Exception as err:
+            if not stop_event.is_set():
+                self._session_error.emit(stop_event, str(err) or
+                    "Физический разрыв линии или аппаратный сбой USB")

@@ -1,5 +1,6 @@
 # === ФАЙЛ: app/models/managers/AutoPollingPatternsManager.py (ЦЕЛИКОМ) ===
 import json
+from app.models.AtomicJson import atomic_write_json
 import pathlib
 from app.models.managers.base import BaseJsonPatternsManager
 
@@ -10,8 +11,8 @@ class AutoPollingPatternsManager(BaseJsonPatternsManager):
     Изолированно работает с файлами {Protocol}AutoPollingPatterns.json.
     """
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, error_notifier=None):
+        super().__init__(error_notifier=error_notifier)
         self.config_dir = self.base_dir / "Config"
         self.config_dir.mkdir(exist_ok=True)
 
@@ -79,8 +80,7 @@ class AutoPollingPatternsManager(BaseJsonPatternsManager):
     def _write_file(self, protocol_name: str, data: dict) -> bool:
         file_path = self._get_file_path(protocol_name)
         try:
-            with open(file_path, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+            atomic_write_json(file_path, data, ensure_ascii=False, indent=2)
             return True
         except Exception:
             return False
