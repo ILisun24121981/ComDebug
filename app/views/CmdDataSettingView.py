@@ -9,6 +9,54 @@ from app.models.managers.CmdViewManager import CmdViewManager
 from app.views.ManageItemsDialog import ManageItemsDialog
 
 
+class SelectionComboBox(QComboBox):
+    """Allow wheel selection only after explicit activation."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._wheel_enabled = False
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def activate_selection(self):
+        self.setFocus(Qt.FocusReason.OtherFocusReason)
+        self._wheel_enabled = True
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.activate_selection()
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.activate_selection()
+            self.showPopup()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def focusOutEvent(self, event):
+        self._wheel_enabled = False
+        super().focusOutEvent(event)
+
+    def wheelEvent(self, event):
+        if self._wheel_enabled and self.hasFocus():
+            super().wheelEvent(event)
+        else:
+            event.ignore()
+
+
+class SelectionTableWidget(QTableWidget):
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            combo = self.cellWidget(self.currentRow(), 1)
+            if isinstance(combo, SelectionComboBox):
+                combo.activate_selection()
+                combo.showPopup()
+                event.accept()
+                return
+        super().keyPressEvent(event)
+
+
 class CmdDataSettingView(QDialog):
     """
     Модальное окно конфигурации распределения структур отображения (PyQt6 View).
@@ -42,7 +90,8 @@ class CmdDataSettingView(QDialog):
 
         layout.addWidget(QLabel("<b>Задайте соответствие ответов команд визуальным структурам View:</b>"))
 
-        self.table = QTableWidget()
+        self.table = SelectionTableWidget()
+        self.table.cellClicked.connect(self._activate_row_selection)
         self.table.setColumnCount(3)
         self.table.setHorizontalHeaderLabels(["Сохраненная команда", "Отображение (ViewStructures)", "Бинарная структура"])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -108,7 +157,7 @@ class CmdDataSettingView(QDialog):
             cmd_item.setFlags(cmd_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(row, 0, cmd_item)
 
-            view_combo = QComboBox()
+            view_combo = SelectionComboBox()
             view_combo.addItem("— Нет —", None)
 
             active_view_id = active_mappings.get(cmd_name)
@@ -127,6 +176,11 @@ class CmdDataSettingView(QDialog):
             self.table.setItem(row, 2, target_item)
 
             self._update_row_target_display(row)
+
+    def _activate_row_selection(self, row: int, column: int):
+        combo = self.table.cellWidget(row, 1)
+        if isinstance(combo, SelectionComboBox):
+            combo.activate_selection()
 
     def _update_row_target_display(self, row: int):
         combo = self.table.cellWidget(row, 1)

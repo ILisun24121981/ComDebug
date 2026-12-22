@@ -1,5 +1,5 @@
 {
-  "DefaultView": "FSK_RX_and_Telesystem_debug",
+  "DefaultView": "FSK_TX_debug",
   "FSK_RX_and_Telesystem_debug": {
     "mappings": [
       {
