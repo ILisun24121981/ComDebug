@@ -168,21 +168,11 @@ class SetAutoPatternsController(BasePatternSelectorController):
             return
         print(f"[TRACE-AutoPatterns] Запуск записи на диск для шаблона: '{target_name}'")
 
-        raw_patterns = self.auto_ctrl.model.patterns_config
-        filtered_patterns = {}
-
-        if isinstance(raw_patterns, dict):
-            for cmd_name, cmd_meta in raw_patterns.items():
-                if isinstance(cmd_meta, dict) and cmd_meta.get("enabled", True) is not False:
-                    filtered_patterns[cmd_name] = {
-                        "interval_ms": cmd_meta.get("interval_ms", 2000)
-                    }
-
         current_config = {
             "mode": self.auto_ctrl.model.current_mode,
             "global_interval_ms": self.auto_ctrl.model.global_interval_ms,
             "chain_delay_ms": self.auto_ctrl.model.chain_delay_ms,
-            "patterns": filtered_patterns,
+            "patterns": self.auto_ctrl.model.patterns_config,
         }
 
         self.view.blockSignals(True)
@@ -239,6 +229,10 @@ class SetAutoPatternsController(BasePatternSelectorController):
 
     def _handle_start_clicked(self):
         """Вызывается при клике по кнопке 'Запустить'. Запоминает DefaultPattern на диске."""
+        if self.auto_ctrl.is_running:
+            self.auto_ctrl.toggle_pause()
+            return
+
         print("[TRACE-AutoPatterns] Нажата кнопка СТАРТ автоопроса.")
 
         is_saved = self.view.radio_saved.isChecked()

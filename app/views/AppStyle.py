@@ -53,3 +53,27 @@ class AppProxyStyle(QProxyStyle):
             return
 
         super().drawPrimitive(element, option, painter, widget)
+
+
+INDUSTRIAL_PANEL_STYLE = '\nQFrame#industrialPanel { background: #f5f7fa; border: 1px solid #bdc8d5; border-radius: 4px; }\nQLabel { border: none; background: transparent; color: #24364b; }\nQPushButton, QToolButton { background: #e8edf3; border: 1px solid #aebdcd; border-radius: 4px; color: #23384e; padding: 2px 6px; }\nQPushButton:hover, QToolButton:hover { background: #dce8f5; border-color: #6386ad; }\nQPushButton:pressed, QToolButton:pressed, QToolButton:checked { background: #c9dcef; border-color: #50769d; }\nQPushButton:disabled, QToolButton:disabled { background: #edf0f3; color: #929ca8; border-color: #d4dbe3; }\nQPushButton:focus, QToolButton:focus, QLineEdit:focus, QComboBox:focus { border: 1px solid #3975b3; }\nQLineEdit, QComboBox { background: white; border: 1px solid #aebdcd; border-radius: 4px; color: #172b40; padding-left: 5px; }\nQLineEdit:disabled, QComboBox:disabled { background: #e9edf2; color: #7a8795; }\nQRadioButton { background: transparent; color: #24364b; spacing: 5px; }\nQTableView { selection-background-color: #d6e7fa; selection-color: #172b40; }\n'
+PRIMARY_BUTTON_STYLE = "background-color: #326ba6; color: white; font-weight: bold; border: 1px solid #285a90;"
+
+# Explicit indicators avoid platform-dependent checked rendering under QSS.
+INDUSTRIAL_PANEL_STYLE += """
+QRadioButton::indicator { width: 15px; height: 15px; border: 1px solid #8996a3; border-radius: 8px; background: white; }
+QRadioButton::indicator:checked { border: 4px solid #326ba6; background: white; width: 9px; height: 9px; border-radius: 8px; }
+QRadioButton::indicator:disabled { border-color: #b6bec7; background: #edf0f3; }
+QRadioButton::indicator:checked:disabled { border-color: #8494a5; }
+"""
+
+def polling_button_style(background, foreground, hover):
+    return f"""
+    QPushButton, QToolButton {{ background: {background}; border: 1px solid {foreground}; border-radius: 4px; padding: 0px; }}
+    QPushButton:hover, QToolButton:hover {{ background: {hover}; }}
+    QPushButton:pressed, QToolButton:pressed {{ background: {hover}; border: 2px solid {foreground}; }}
+    QPushButton:disabled, QToolButton:disabled {{ background: #e6e9ed; border: 1px solid #cdd3da; }}
+    """
+
+# Shared logical-pixel geometry for main-window controls.
+CONTROL_HEIGHT = 32
+HEADER_HEIGHT = 24

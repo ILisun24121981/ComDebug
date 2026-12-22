@@ -30,6 +30,7 @@ class AutoPollingController(QObject):
         self._step_timer.setSingleShot(True)
         self._step_timer.timeout.connect(self._execute_current_step)
         self._awaiting_completion = False
+        self.user_paused = False
 
     def execute_polling_configuration_dialog(self) -> bool:
         """Открывает окно настройки и возвращает результат закрытия."""
@@ -67,6 +68,9 @@ class AutoPollingController(QObject):
             return
 
         self.execution_queue = self.model.get_active_polling_queue()
+        if any(not isinstance(s.get("interval_ms"), int) or not 0 <= s["interval_ms"] <= 120000 or not isinstance(s.get("timeout_ms",1500), int) or not 10 <= s.get("timeout_ms",1500) <= 120000 for s in self.execution_queue):
+            self.view.send_cmd_view.show_error("Ошибка", "Некорректные интервалы опроса. Откройте настройки.")
+            return
 
         if not self.execution_queue:
             self.view.send_cmd_view.show_error(
@@ -88,60 +92,54 @@ class AutoPollingController(QObject):
         self._awaiting_completion = False
         self._step_timer.start(10)
 
-    def set_paused_for_manual(self, paused: bool):
-        """Приостанавливает или возобновляет шаг автоопроса на время ручной команды."""
-        if not self.is_running:
-            self.is_paused_for_manual = False
-            return
+    def _resume(self):
+        if self.is_running and not self.user_paused and not self.is_paused_for_manual and not self._awaiting_completion:
+            self._step_timer.start(10)
+
+    def toggle_pause(self):
+        if not self.is_running: return
+        self.user_paused = not self.user_paused
+        self.view.auto_patterns_view.set_paused(self.user_paused)
+        if self.user_paused: self._step_timer.stop()
+        else: self._resume()
+
+    def set_paused_for_manual(self, paused):
+        if not self.is_running: return
         self.is_paused_for_manual = bool(paused)
-        if not self.is_paused_for_manual:
-            self.schedule_next_step()
+        if paused:
+            self._step_timer.stop()
+            self._awaiting_completion = False
+        else: self._resume()
 
     def _execute_current_step(self):
-        if not self.is_running or self.is_paused_for_manual or not self.execution_queue:
+        if not self.is_running or self.user_paused or self.is_paused_for_manual or self._awaiting_completion: return
+        if self.main_controller.transaction_manager.active:
+            self._step_timer.start(50)
             return
-        cmd_meta = self.execution_queue[self.current_index]
-
-        self.last_dispatched_command_name = cmd_meta["name"]
-        print(f"[TRACE-AutoPolling] Фиксация отправляемой команды: '{self.last_dispatched_command_name}'")
-
-        self.send_command_signal.emit(cmd_meta["name"])
+        cmd = self.execution_queue[self.current_index]
+        self.last_dispatched_command_name = cmd['name']
+        self._awaiting_completion = True
+        self.send_command_signal.emit(cmd['name'])
 
     def schedule_next_step(self):
-        if not self.is_running or self.is_paused_for_manual or not self.execution_queue:
-            return
-
-        cmd_meta = self.execution_queue[self.current_index]
-        next_delay = self.model.global_interval_ms
-        mode = self.model.current_mode
-
-        if mode == "fixed":
-            next_delay = self.model.global_interval_ms
-            self.current_index = (self.current_index + 1) % len(
-                self.execution_queue
-            )
-        elif mode == "custom":
-            next_delay = cmd_meta["interval_ms"]
-            self.current_index = (self.current_index + 1) % len(
-                self.execution_queue
-            )
-        elif mode == "chain":
-            if self.current_index < len(self.execution_queue) - 1:
-                next_delay = 100
-                self.current_index += 1
-            else:
-                next_delay = self.model.chain_delay_ms
-                self.current_index = 0
-
-        self._step_timer.start(max(10, next_delay))
+        if not self.is_running or not self._awaiting_completion: return
+        self._awaiting_completion = False
+        cmd = self.execution_queue[self.current_index]
+        last = self.current_index == len(self.execution_queue)-1
+        delay = cmd['interval_ms']
+        if last and self.model.current_mode == 'chain': delay = self.model.chain_delay_ms
+        elif last and self.model.current_mode == 'sequence': delay += self.model.chain_delay_ms
+        self.current_index = (self.current_index+1) % len(self.execution_queue)
+        if not self.user_paused and not self.is_paused_for_manual: self._step_timer.start(max(10,delay))
 
     def handle_stop_execution(self):
-        """Вызывается при остановке или обрыве связи."""
-        if not self.is_running:
-            return
+        if not self.is_running: return
         self.is_running = False
+        self._step_timer.stop()
+        self._awaiting_completion = False
+        self.user_paused = False
         self.is_paused_for_manual = False
-        if self.main_controller and hasattr(self.main_controller, "on_auto_polling_stopped"):
-            self.main_controller.on_auto_polling_stopped()
+        self.execution_queue = []
+        self.view.auto_patterns_view.set_paused(False)
+        if self.main_controller: self.main_controller.on_auto_polling_stopped()
         self.view.set_auto_polling_panel_running_state(False)
-        print("[AutoPolling] Фоновый опрос КНБК остановлен.")

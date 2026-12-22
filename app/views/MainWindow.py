@@ -16,43 +16,46 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
 
-        self.setWindowTitle("Тестировщик протоколов")
-        self.resize(1150, 650)
-        self.setMinimumSize(900, 500)
+        self.setWindowTitle("ComDebug")
+        self.resize(1320, 760)
+        self.setMinimumSize(1120, 500)
 
         central_widget = QWidget()
+        central_widget.setObjectName("mainSurface")
+        central_widget.setStyleSheet("QWidget#mainSurface { background: #e9eef4; }")
         self.setCentralWidget(central_widget)
 
         self.main_layout = QVBoxLayout(central_widget)
         self.main_layout.setContentsMargins(10, 10, 10, 10)
-        self.main_layout.setSpacing(10)
+        self.main_layout.setSpacing(8)
 
         self.com_port_view = ComPortView(parent=self)
         self.main_layout.addWidget(self.com_port_view)
 
         self.columns_layout = QHBoxLayout()
-        self.columns_layout.setSpacing(12)
+        self.columns_layout.setSpacing(8)
 
         self.left_widget_container = QWidget()
-        self.left_widget_container.setFixedWidth(350)
+        self.left_widget_container.setFixedWidth(370)
 
         self.left_column = QVBoxLayout(self.left_widget_container)
         self.left_column.setContentsMargins(0, 0, 0, 0)
-        self.left_column.setSpacing(10)
+        self.left_column.setSpacing(8)
 
         self.right_column = QVBoxLayout()
+        self.right_column.setSpacing(8)
         self.ids_panel_view = None
 
         self.send_cmd_view = SendCmdView(parent=self)
         self.left_column.addWidget(self.send_cmd_view)
 
         self.left_placeholder = QLabel(
-            "Левая колонка\n(Таблицы параметров КНБК / Телеметрия)"
+            "Область отображения данных"
         )
         self.left_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.left_placeholder.setStyleSheet(
-            "border: 1px dashed #4A90E2; color: #4A90E2; "
-            "background-color: #F0F4F8; font-style: italic; font-size: 12px;"
+            "border: 1px dashed #9aafc5; border-radius: 4px; color: #607890; "
+            "background-color: #edf2f7; font-size: 12px;"
         )
         self.left_column.addWidget(self.left_placeholder, stretch=1)
 
@@ -65,10 +68,9 @@ class MainWindow(QMainWindow):
 
         # Объединяющий горизонтальный ряд автоматизации (обе панели строго по 350px)
         self.automation_row_layout = QHBoxLayout()
-        self.automation_row_layout.setSpacing(10)
-        self.automation_row_layout.addWidget(self.auto_patterns_view)
-        self.automation_row_layout.addWidget(self.cmd_data_view_pannel)
-        self.automation_row_layout.addStretch()
+        self.automation_row_layout.setSpacing(8)
+        self.automation_row_layout.addWidget(self.auto_patterns_view, 1)
+        self.automation_row_layout.addWidget(self.cmd_data_view_pannel, 1)
 
         self.right_column.addLayout(self.automation_row_layout)
 

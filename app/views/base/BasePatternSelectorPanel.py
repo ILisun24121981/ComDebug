@@ -1,3 +1,4 @@
+from app.views.AppStyle import INDUSTRIAL_PANEL_STYLE, PRIMARY_BUTTON_STYLE, CONTROL_HEIGHT, HEADER_HEIGHT
 # === ФАЙЛ: app/views/base/BasePatternSelectorPanel.py (ЦЕЛИКОМ) ===
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
@@ -14,42 +15,9 @@ class BasePatternSelectorPanel(QWidget):
     """
     mode_radio_changed = pyqtSignal(bool)  # True - Saved, False - New
 
-    PANEL_STYLESHEET = """
-        QFrame { 
-            border: 1px solid #CCCCCC; 
-            border-radius: 3px; 
-            background-color: #FAFAFA; 
-        }
-        QLabel { 
-            border: none; 
-            background-color: transparent; 
-            color: #333333; 
-            font-weight: bold; 
-        }
-        QLineEdit, QComboBox { 
-            border: 1px solid #B0B0B0; 
-            border-radius: 2px; 
-            background-color: #FFFFFF; 
-            padding-left: 3px; 
-            height: 22px;
-        }
-        QPushButton { 
-            border: 1px solid #999999; 
-            border-radius: 2px; 
-            background-color: #EAEAEA; 
-            color: #222222; 
-            font-size: 11px; 
-            height: 24px;
-        }
-        QPushButton:hover { border-color: #666666; background-color: #DFDFDF; }
-        QRadioButton { background-color: transparent; color: #000000; }
-        QRadioButton::indicator { width: 12px; height: 12px; border: 1px solid #777777; border-radius: 7px; background-color: #FFFFFF; }
-        QRadioButton::indicator:checked { border: 2px solid #1D6477; background-color: #E6F2F7; width: 8px; height: 8px; padding: 2px; border-radius: 7px; }
-    """
+    PANEL_STYLESHEET = INDUSTRIAL_PANEL_STYLE
 
-    PRIMARY_ACTION_STYLE = (
-        "font-weight: bold; background-color: #E6F2F7; border-color: #1D6477; color: #1D6477;"
-    )
+    PRIMARY_ACTION_STYLE = PRIMARY_BUTTON_STYLE
 
     def __init__(
         self,
@@ -66,14 +34,19 @@ class BasePatternSelectorPanel(QWidget):
         self.main_layout.setSpacing(0)
 
         self.border_frame = QFrame(self)
+        self.border_frame.setObjectName("industrialPanel")
         self.border_frame.setStyleSheet(self.PANEL_STYLESHEET)
 
         self.grid = QGridLayout(self.border_frame)
         self.grid.setContentsMargins(12, 12, 12, 12)
-        self.grid.setSpacing(6)
+        self.grid.setSpacing(8)
+        self.grid.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.grid.setRowMinimumHeight(0, HEADER_HEIGHT)
+        self.grid.setRowMinimumHeight(1, CONTROL_HEIGHT)
+        self.grid.setRowMinimumHeight(2, CONTROL_HEIGHT)
         self.main_layout.addWidget(self.border_frame)
 
-        self.setFixedWidth(350)
+        self.setMinimumWidth(350)
 
         self.radio_container = QWidget(self.border_frame)
         radio_layout = QHBoxLayout(self.radio_container)
@@ -81,6 +54,7 @@ class BasePatternSelectorPanel(QWidget):
         radio_layout.setSpacing(12)
 
         self.lbl_radio_title = QLabel(radio_title, self.radio_container)
+        self.lbl_radio_title.setStyleSheet("font-weight: bold;")
         radio_layout.addWidget(self.lbl_radio_title)
 
         self.radio_saved = QRadioButton("Сохраненный", self.radio_container)
@@ -99,34 +73,42 @@ class BasePatternSelectorPanel(QWidget):
 
         self.btn_initial_config = QPushButton(initial_config_text, self.border_frame)
         self.btn_initial_config.setFixedWidth(175)
+        self.btn_initial_config.setFixedHeight(CONTROL_HEIGHT)
         self.grid.addWidget(self.btn_initial_config, 1, 0, 1, 2, Qt.AlignmentFlag.AlignLeft)
 
         self.combo_patterns = QComboBox(self.border_frame)
         self.combo_patterns.setFixedWidth(175)
+        self.combo_patterns.setFixedHeight(CONTROL_HEIGHT)
         self.grid.addWidget(self.combo_patterns, 1, 0, 1, 2, Qt.AlignmentFlag.AlignLeft)
 
         self.input_pattern_name = QLineEdit(self.border_frame)
         self.input_pattern_name.setFixedWidth(175)
+        self.input_pattern_name.setFixedHeight(CONTROL_HEIGHT)
         self.input_pattern_name.setPlaceholderText("Имя шаблона")
         self.grid.addWidget(self.input_pattern_name, 1, 0, 1, 2, Qt.AlignmentFlag.AlignLeft)
 
         self.btn_primary_action = QPushButton(primary_action_text, self.border_frame)
         self.btn_primary_action.setFixedWidth(145)
+        self.btn_primary_action.setFixedHeight(CONTROL_HEIGHT)
         self.btn_primary_action.setStyleSheet(self.PRIMARY_ACTION_STYLE)
         self.grid.addWidget(self.btn_primary_action, 1, 2, Qt.AlignmentFlag.AlignLeft)
 
         self.btn_save_pattern = QPushButton("Сохранить", self.border_frame)
-        self.btn_save_pattern.setFixedWidth(90)
+        self.btn_save_pattern.setFixedWidth(105)
+        self.btn_save_pattern.setFixedHeight(CONTROL_HEIGHT)
         self.grid.addWidget(self.btn_save_pattern, 2, 0, Qt.AlignmentFlag.AlignLeft)
 
         self.btn_edit_patterns = QPushButton("Редактировать", self.border_frame)
-        self.btn_edit_patterns.setFixedWidth(90)
+        self.btn_edit_patterns.setMinimumWidth(105)
+        self.btn_edit_patterns.setFixedHeight(CONTROL_HEIGHT)
         self.grid.addWidget(self.btn_edit_patterns, 2, 0, Qt.AlignmentFlag.AlignLeft)
 
         self.btn_config = QPushButton("Настроить", self.border_frame)
-        self.btn_config.setFixedWidth(80)
+        self.btn_config.setMinimumWidth(95)
+        self.btn_config.setFixedHeight(CONTROL_HEIGHT)
         self.grid.addWidget(self.btn_config, 2, 1, Qt.AlignmentFlag.AlignLeft)
 
+        self.grid.setColumnStretch(2, 1)
         self.grid.setRowStretch(3, 1)
         self.radio_saved.setChecked(True)
 

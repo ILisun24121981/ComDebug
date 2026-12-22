@@ -1,3 +1,4 @@
+from app.views.AppStyle import INDUSTRIAL_PANEL_STYLE, PRIMARY_BUTTON_STYLE
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QToolButton,
     QFrame, QGridLayout, QSizePolicy, QMessageBox, QTableView, QHeaderView, QComboBox, QAbstractItemView)
 from PyQt6.QtCore import Qt, QAbstractTableModel, QModelIndex, QTimer, QSettings, QSize, QPointF, QRectF
@@ -89,40 +90,12 @@ class PortLoggerView(QWidget):
         self.main_layout.setSpacing(0)
         self.border_frame = QFrame()
         self.border_frame.setObjectName("portLoggerFrame")
-        self.border_frame.setStyleSheet("""
-            QFrame#portLoggerFrame {
-                border: 1px solid #CCCCCC;
-                border-radius: 3px;
-                background-color: #FAFAFA;
-            }
-            QLabel {
-                border: none;
-                background-color: transparent;
-            }
-            QToolButton {
-                border: 1px solid #999999;
-                border-radius: 2px;
-                background-color: #EAEAEA;
-                color: #222222;
-                font-size: 11px;
-            }
-            QToolButton:hover {
-                border-color: #666666;
-                background-color: #DFDFDF;
-            }
-            QToolButton:disabled {
-                background-color: #F3F3F3;
-                border-color: #D5D5D5;
-            }
-            QToolButton:pressed, QToolButton:checked {
-                border-color: #444444;
-                background-color: #D5D5D5;
-            }
-        """)
+        self.border_frame.setObjectName("industrialPanel")
+        self.border_frame.setStyleSheet(INDUSTRIAL_PANEL_STYLE)
 
         inner = QVBoxLayout(self.border_frame)
-        inner.setContentsMargins(10, 10, 10, 10)
-        inner.setSpacing(6)
+        inner.setContentsMargins(12, 12, 12, 12)
+        inner.setSpacing(8)
         self.main_layout.addWidget(self.border_frame)
         header = QHBoxLayout()
         title = QLabel('Монитор трафика (HEX):')
@@ -143,7 +116,7 @@ class PortLoggerView(QWidget):
         self.table.setModel(self.model)
         self.table.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerItem)
         self.table.setFont(QFont('Courier New', 10))
-        self.table.setStyleSheet('background-color: #FFFFFF; color: #000000; border: 1px solid #D1D1D1;')
+        self.table.setStyleSheet('background-color: #FFFFFF; color: #000000; border: 1px solid #bdc8d5; border-radius: 4px; selection-background-color: #d6e7fa;')
         self.table.setShowGrid(False)
         self.table.setWordWrap(False)
         self.table.horizontalHeader().hide()
@@ -154,7 +127,7 @@ class PortLoggerView(QWidget):
         self.table.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.icons = {kind: _toolbar_icon(kind, '#C62828' if kind == 'record' else '#333333')
+        self.icons = {kind: _toolbar_icon(kind, '#C62828' if kind == 'record' else '#365b83')
                       for kind in ('record', 'stop', 'pause', 'play', 'clear')}
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
@@ -164,7 +137,7 @@ class PortLoggerView(QWidget):
             layout.setSpacing(2)
             layout.addWidget(QLabel(title), alignment=Qt.AlignmentFlag.AlignLeft)
             row = QHBoxLayout()
-            row.setSpacing(3)
+            row.setSpacing(8)
             row.setAlignment(Qt.AlignmentFlag.AlignLeft)
             layout.addLayout(row)
             buttons.addLayout(layout)
@@ -198,7 +171,7 @@ class PortLoggerView(QWidget):
         limits = QGridLayout()
         limits.setContentsMargins(0, 0, 0, 0)
         limits.setHorizontalSpacing(8)
-        limits.setVerticalSpacing(4)
+        limits.setVerticalSpacing(8)
         self.limit = QComboBox()
         for mb in (10,25,50,100,250,500,1024):
             self.limit.addItem(f'{mb} МиБ', mb)
@@ -216,7 +189,7 @@ class PortLoggerView(QWidget):
             limits.addWidget(label, row, 0)
             limits.addWidget(combo, row, 1)
         width = max(self.frequency.sizeHint().width(), self.limit.sizeHint().width(), 96)
-        height = max(self.frequency.sizeHint().height(), self.limit.sizeHint().height())
+        height = 32
         for combo in (self.frequency, self.limit):
             combo.setFixedSize(width, height)
         buttons.addLayout(limits)

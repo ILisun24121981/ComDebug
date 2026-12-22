@@ -1,46 +1,24 @@
-from typing import List, Dict, Any
+from copy import deepcopy
 
 
 class AutoPollingModel:
-    """
-    Модель конфигурации автоматического опроса КНБК (MVC Model).
-    Хранит структуру выбранных сохраненных команд, режимы таймингов и задержек.
-    """
-    MODE_FIXED = "fixed"  # Одинаковый интервал для всех
-    MODE_INDIVIDUAL = "custom"  # Свой интервал для каждой команды
-    MODE_CHAIN = "chain"  # Пауза после прохода всей цепочки
-
     def __init__(self):
-        self.current_mode = self.MODE_FIXED
-        self.global_interval_ms = 2000  # Дефолт для фиксированного режима
-        self.chain_delay_ms = 5000  # Дефолт для режима цепочки
+        self.current_pattern_name = ''
+        self.update_configuration('fixed', 2000, 5000, {})
 
-        # Структура: { "pattern_name": {"enabled": bool, "interval_ms": int} }
-        self.patterns_config: Dict[str, Dict[str, Any]] = {}
-
-    def update_configuration(self, mode: str, global_int: int, chain_del: int, config: Dict[str, Dict[str, Any]]):
-        """Обновляет параметры сессии автоопроса."""
+    def update_configuration(self, mode, global_int, chain_del, config):
         self.current_mode = mode
         self.global_interval_ms = global_int
         self.chain_delay_ms = chain_del
-        self.patterns_config = config
+        self.patterns_config = deepcopy(config)
 
-    def get_active_polling_queue(self) -> list:
-        """
-        Формирует и возвращает список активных команд для циклического опроса КНБК.
-        СИНХРОНИЗИРОВАНО: Команда опрашивается, если она перечислена в patterns_config
-        и у неё не выставлен явный старый флаг "enabled": false.
-        """
-        queue = []
-        if not self.patterns_config or not isinstance(self.patterns_config, dict):
-            return queue
+    def get_steps(self):
+        if isinstance(self.patterns_config, list):
+            return deepcopy(self.patterns_config)
+        return [dict(name=name, enabled=meta.get('enabled', True),
+                     interval_ms=(self.global_interval_ms if self.current_mode == 'fixed' else
+                                  100 if self.current_mode == 'chain' else meta.get('interval_ms', 2000)),
+                     timeout_ms=1500) for name, meta in self.patterns_config.items() if isinstance(meta, dict)]
 
-        for cmd_name, cmd_meta in self.patterns_config.items():
-            if isinstance(cmd_meta, dict):
-                # Если в старых логах есть "enabled": false — пропускаем, иначе — берем в опрос
-                if cmd_meta.get("enabled", True) is not False:
-                    queue.append({
-                        "name": cmd_name,
-                        "interval_ms": cmd_meta.get("interval_ms", 2000)
-                    })
-        return queue
+    def get_active_polling_queue(self):
+        return [s for s in self.get_steps() if s.get('enabled', True)]

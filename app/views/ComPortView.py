@@ -1,3 +1,4 @@
+from app.views.AppStyle import INDUSTRIAL_PANEL_STYLE, PRIMARY_BUTTON_STYLE, CONTROL_HEIGHT
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout,
     QComboBox, QPushButton, QLabel, QMessageBox
@@ -20,6 +21,7 @@ class ComPortView(QWidget):
         self.on_connect_toggle_clicked = None
         self.on_protocol_changed_callback = None
 
+        self.setStyleSheet(INDUSTRIAL_PANEL_STYLE)
         self._init_ui()
 
     def _init_ui(self):
@@ -39,7 +41,7 @@ class ComPortView(QWidget):
         controls_layout.addWidget(self.port_combobox)
 
         self.refresh_button = QPushButton("Обновить")
-        self.refresh_button.setFixedWidth(75)
+        self.refresh_button.setFixedWidth(100)
         self.refresh_button.clicked.connect(self._handle_refresh)
         controls_layout.addWidget(self.refresh_button)
 
@@ -47,25 +49,31 @@ class ComPortView(QWidget):
         controls_layout.addWidget(QLabel("Протокол:"))
         self.protocol_combobox = QComboBox()
         self.protocol_combobox.addItems(["Gels", "Aps", "IDS", "Uni"])
-        self.protocol_combobox.setFixedWidth(75)
+        self.protocol_combobox.setFixedWidth(100)
         self.protocol_combobox.currentTextChanged.connect(self._handle_protocol_change)
         controls_layout.addWidget(self.protocol_combobox)
 
         # Кнопка действия (Подключить/Отключить)
         self.connect_button = QPushButton("Подключить")
-        self.connect_button.setFixedWidth(100)
+        self.connect_button.setFixedWidth(125)
+        self.connect_button.setStyleSheet(PRIMARY_BUTTON_STYLE)
         self.connect_button.clicked.connect(self._handle_connect)
         controls_layout.addWidget(self.connect_button)
 
+        for control in (self.port_combobox, self.refresh_button, self.protocol_combobox, self.connect_button):
+            control.setFixedHeight(CONTROL_HEIGHT)
+
         # Заполняем пустоту справа, чтобы элементы не растягивались на всё окно
         controls_layout.addStretch()
+        self.connection_status = QLabel()
+        controls_layout.addWidget(self.connection_status)
+        self._update_connection_indicator(False)
         main_layout.addLayout(controls_layout)
         # Строка с аппаратными характеристиками (под элементами управления)
         settings_container = QHBoxLayout()
         self.settings_label = QLabel("Параметры шины: —")
-        self.settings_label.setStyleSheet("color: #0056b3; font-weight: bold; font-size: 11px;")
+        self.settings_label.setStyleSheet("color: #284b70; background: #dce7f3; border: 1px solid #b5c8dc; border-radius: 4px; padding: 5px 8px; font-weight: bold;")
         settings_container.addWidget(self.settings_label)
-        settings_container.addStretch()
 
         main_layout.addLayout(settings_container)
 
@@ -88,17 +96,22 @@ class ComPortView(QWidget):
         self.port_combobox.clear()
         self.port_combobox.addItems(ports if ports else ["Нет портов"])
 
+    def _update_connection_indicator(self, connected: bool):
+        self.connection_status.setText("● Подключено" if connected else "○ Не подключено")
+        self.connection_status.setStyleSheet("font-weight: bold; color: " + ("#287448" if connected else "#526579") + ";")
+
     def set_connected_state(self, is_connected: bool):
         """Динамически блокирует элементы интерфейса при активной сессии связи."""
+        self._update_connection_indicator(is_connected)
         if is_connected:
             self.connect_button.setText("Отключить")
-            self.connect_button.setStyleSheet("background-color: #d9534f; color: white; font-weight: bold;")
+            self.connect_button.setStyleSheet("background-color: #b94444; color: white; font-weight: bold; border: 1px solid #993737;")
             self.port_combobox.setEnabled(False)
             self.refresh_button.setEnabled(False)
             self.protocol_combobox.setEnabled(False)
         else:
             self.connect_button.setText("Подключить")
-            self.connect_button.setStyleSheet("")
+            self.connect_button.setStyleSheet(PRIMARY_BUTTON_STYLE)
             self.port_combobox.setEnabled(True)
             self.refresh_button.setEnabled(True)
             self.protocol_combobox.setEnabled(True)

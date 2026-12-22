@@ -98,7 +98,7 @@ class ApplicationController(QObject):
 
         self.auto_polling_controller.send_command_signal.connect(
             self.handle_auto_polling_dispatch,
-            Qt.ConnectionType.QueuedConnection
+            Qt.ConnectionType.AutoConnection
         )
 
         self.com_port_controller.on_session_started = self.handle_session_start
@@ -108,6 +108,14 @@ class ApplicationController(QObject):
         self.com_port_controller.model.error_occurred.connect(self.handle_hardware_connection_error)
 
         self.main_window.root_controller = self
+
+        # Загружаем сохранённые шаблоны до первого показа окна, без открытия порта.
+        protocol_name = self.com_port_controller.active_protocol_name
+        self.send_cmd_controller.configure_for_protocol(protocol_name)
+        self.set_auto_patterns_controller.configure_for_protocol(protocol_name)
+        self.set_cmd_data_view_controller.configure_for_protocol(protocol_name)
+        self.main_window.send_cmd_view.set_addresses_container_visible(False)
+        self.main_window.send_cmd_view.set_radio_layout_visible(False)
 
     def _create_protocol_instance(self, protocol_name: str) -> Optional[IProtocol]:
         """Создаёт и настраивает экземпляр протокола по его имени."""
@@ -234,7 +242,8 @@ class ApplicationController(QObject):
 
     def _start_global_timeout_timer(self, protocol_name: str, command_code: int,
                                     pattern_name: str, source: str, packet: bytes):
-        self.transaction_manager.begin(protocol_name, command_code, pattern_name, source, packet)
+        timeout = self.auto_polling_controller.execution_queue[self.auto_polling_controller.current_index].get("timeout_ms", 1500) if source == "auto" else 1500
+        self.transaction_manager.begin(protocol_name, command_code, pattern_name, source, packet, timeout)
 
     def _handle_global_transaction_timeout_event(self, context):
         if self.ids_panel_controller:
@@ -242,11 +251,11 @@ class ApplicationController(QObject):
             self.ids_panel_controller.view.set_session_status(
                 "Таймаут ответа шины", "#D9534F", font_bold=True
             )
-        self.port_logger_controller.write_log("err", "Таймаут ответа (1500 мс)")
+        self.port_logger_controller.write_log("err", f"Таймаут ответа ({context.timeout_ms} мс)")
 
         if self._manual_override_active:
             self._finish_manual_command_override()
-        elif self.auto_polling_controller.is_running:
+        elif context.source == "auto" and self.auto_polling_controller.is_running:
             self.auto_polling_controller.schedule_next_step()
 
     @pyqtSlot(bytes)
@@ -295,7 +304,7 @@ class ApplicationController(QObject):
             if context is not None:
                 if self._manual_override_active:
                     self._finish_manual_command_override()
-                elif self.auto_polling_controller.is_running:
+                elif context.source == "auto" and self.auto_polling_controller.is_running:
                     self.auto_polling_controller.schedule_next_step()
     # === ФАЙЛ: app/controllers/ApplicationController.py (ЧАСТЬ 3 ИЗ 3 — КОНЕЦ ФАЙЛА) ===
     @staticmethod
