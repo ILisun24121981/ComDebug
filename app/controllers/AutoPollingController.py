@@ -11,6 +11,7 @@ class AutoPollingController(QObject):
     Обеспечивает асинхронный автомат шагов и корректную паузу при ручных запросах.
     """
     send_command_signal = pyqtSignal(str)
+    state_changed = pyqtSignal()
 
     def __init__(self, view, model, main_controller=None):
         super().__init__()
@@ -91,6 +92,7 @@ class AutoPollingController(QObject):
         print("[AutoPolling] Фоновый опрос запущен.")
         self._awaiting_completion = False
         self._step_timer.start(10)
+        self.state_changed.emit()
 
     def _resume(self):
         if self.is_running and not self.user_paused and not self.is_paused_for_manual and not self._awaiting_completion:
@@ -102,6 +104,7 @@ class AutoPollingController(QObject):
         self.view.auto_patterns_view.set_paused(self.user_paused)
         if self.user_paused: self._step_timer.stop()
         else: self._resume()
+        self.state_changed.emit()
 
     def set_paused_for_manual(self, paused):
         if not self.is_running: return
@@ -143,3 +146,4 @@ class AutoPollingController(QObject):
         self.view.auto_patterns_view.set_paused(False)
         if self.main_controller: self.main_controller.on_auto_polling_stopped()
         self.view.set_auto_polling_panel_running_state(False)
+        self.state_changed.emit()

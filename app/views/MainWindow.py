@@ -72,6 +72,9 @@ class MainWindow(QMainWindow):
         self.automation_row_layout.addWidget(self.auto_patterns_view, 1)
         self.automation_row_layout.addWidget(self.cmd_data_view_pannel, 1)
 
+        from app.views.PresetView import PresetView
+        self.preset_view = PresetView(self)
+        self.right_column.addWidget(self.preset_view)
         self.right_column.addLayout(self.automation_row_layout)
 
         self.port_logger_view = PortLoggerView(parent=self)
@@ -80,6 +83,11 @@ class MainWindow(QMainWindow):
         self.columns_layout.addWidget(self.left_widget_container)
         self.columns_layout.addLayout(self.right_column, stretch=1)
         self.main_layout.addLayout(self.columns_layout, stretch=1)
+
+    def set_preset_mode(self, selected: bool):
+        """Keep manual panels alive while hiding their controls in preset mode."""
+        self.auto_patterns_view.setVisible(not selected)
+        self.cmd_data_view_pannel.setVisible(not selected)
 
     def set_auto_polling_panel_running_state(self, running: bool):
         self.auto_patterns_view.set_running_ui_state(running)

@@ -1,5 +1,5 @@
 {
-  "DefaultView": "FSK_TX_debug",
+  "DefaultView": "FSK_RX_debug",
   "FSK_RX_and_Telesystem_debug": {
     "mappings": [
       {
@@ -101,6 +101,59 @@
         "ViewStructure": "FSK_TX_debug"
       }
     ],
+    "ui_state": {
+      "cards_order": [
+        "DebugShockParams::Параметры ударов",
+        "DebugShockWorkInfo::Параметры работы модуля",
+        "FSK_TX_debug::Последний пакет",
+        "FSK_TX_debug::Статус",
+        "FSK_TX_debug::Все параметры"
+      ],
+      "cards": {
+        "DebugShockParams::Параметры ударов": {
+          "collapsed": false,
+          "history_depth": 1,
+          "sync_history": false,
+          "format": "dec",
+          "history_expanded": false
+        },
+        "DebugShockWorkInfo::Параметры работы модуля": {
+          "collapsed": false,
+          "history_depth": 3,
+          "sync_history": false,
+          "format": "dec",
+          "history_expanded": false,
+          "manual_card_width": 538
+        },
+        "FSK_TX_debug::Последний пакет": {
+          "collapsed": false,
+          "history_depth": 1,
+          "sync_history": false,
+          "format": "dec",
+          "history_expanded": false
+        },
+        "FSK_TX_debug::Статус": {
+          "collapsed": true,
+          "history_depth": 1,
+          "sync_history": false,
+          "format": "dec",
+          "history_expanded": false
+        },
+        "FSK_TX_debug::Все параметры": {
+          "collapsed": true,
+          "history_depth": 1,
+          "sync_history": false,
+          "format": "dec",
+          "history_expanded": false
+        }
+      }
+    }
+  },
+  "Shock_get_ShockParams": {
+    "mappings": {
+      "CmdPattern": "Shock_get_ShockParams",
+      "ViewStructure": "DebugShockParams"
+    },
     "ui_state": {
       "cards_order": [
         "DebugShockParams::Параметры ударов",

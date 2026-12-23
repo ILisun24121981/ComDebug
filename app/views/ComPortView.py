@@ -48,9 +48,10 @@ class ComPortView(QWidget):
         # Выбор промышленного протокола связи КНБК
         controls_layout.addWidget(QLabel("Протокол:"))
         self.protocol_combobox = QComboBox()
-        self.protocol_combobox.addItems(["Gels", "Aps", "IDS", "Uni"])
+        for protocol in ("Gels", "Aps", "IDS", "Uni"):
+            self.protocol_combobox.addItem("Энергия" if protocol == "Gels" else protocol, protocol)
         self.protocol_combobox.setFixedWidth(100)
-        self.protocol_combobox.currentTextChanged.connect(self._handle_protocol_change)
+        self.protocol_combobox.currentIndexChanged.connect(self._handle_protocol_change)
         controls_layout.addWidget(self.protocol_combobox)
 
         # Кнопка действия (Подключить/Отключить)
@@ -86,9 +87,10 @@ class ComPortView(QWidget):
         if self.on_connect_toggle_clicked:
             self.on_connect_toggle_clicked(self.port_combobox.currentText())
 
-    def _handle_protocol_change(self, text):
-        if self.on_protocol_changed_callback:
-            self.on_protocol_changed_callback(text)
+    def _handle_protocol_change(self, index):
+        protocol = self.protocol_combobox.itemData(index) if index >= 0 else None
+        if protocol is not None and self.on_protocol_changed_callback:
+            self.on_protocol_changed_callback(protocol)
 
     # --- Публичный интерфейс (API) для вызова из Контроллера ---
     def update_ports_list(self, ports: list[str]):

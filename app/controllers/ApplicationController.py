@@ -107,13 +107,20 @@ class ApplicationController(QObject):
         self.com_port_controller.model.data_received.connect(self.handle_incoming_bytes)
         self.com_port_controller.model.error_occurred.connect(self.handle_hardware_connection_error)
 
+        from app.controllers.PresetController import PresetController
+        self.preset_controller = PresetController(self)
         self.main_window.root_controller = self
 
         # Загружаем сохранённые шаблоны до первого показа окна, без открытия порта.
         protocol_name = self.com_port_controller.active_protocol_name
-        self.send_cmd_controller.configure_for_protocol(protocol_name)
-        self.set_auto_patterns_controller.configure_for_protocol(protocol_name)
-        self.set_cmd_data_view_controller.configure_for_protocol(protocol_name)
+        self.preset_controller.busy = True
+        try:
+            self.send_cmd_controller.configure_for_protocol(protocol_name)
+            self.set_auto_patterns_controller.configure_for_protocol(protocol_name)
+            self.set_cmd_data_view_controller.configure_for_protocol(protocol_name)
+        finally:
+            self.preset_controller.busy = False
+        self.preset_controller.configure(protocol_name)
         self.main_window.send_cmd_view.set_addresses_container_visible(False)
         self.main_window.send_cmd_view.set_radio_layout_visible(False)
 
@@ -160,9 +167,14 @@ class ApplicationController(QObject):
             "sys", f"--- Канал связи открыт [{protocol_name}] ---"
         )
 
-        self.send_cmd_controller.configure_for_protocol(protocol_name)
-        self.set_auto_patterns_controller.configure_for_protocol(protocol_name)
-        self.set_cmd_data_view_controller.configure_for_protocol(protocol_name)
+        self.preset_controller.busy = True
+        try:
+            self.send_cmd_controller.configure_for_protocol(protocol_name)
+            self.set_auto_patterns_controller.configure_for_protocol(protocol_name)
+            self.set_cmd_data_view_controller.configure_for_protocol(protocol_name)
+        finally:
+            self.preset_controller.busy = False
+        self.preset_controller.configure(protocol_name)
 
         self.active_protocol_instance = self._create_protocol_instance(protocol_name)
 
@@ -179,7 +191,9 @@ class ApplicationController(QObject):
 
     def _cleanup_session_resources(self):
         """Останавливает автоопрос, таймеры и сбрасывает состояние сессии."""
+        self.preset_controller.disconnected()
         self.auto_polling_controller.handle_stop_execution()
+        self.preset_controller.sync(False)
         self.transaction_manager.cancel()
 
         self.main_window.send_cmd_view.set_addresses_container_visible(False)
